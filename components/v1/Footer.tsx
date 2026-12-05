@@ -61,8 +61,8 @@ export function Footer() {
   const [hoveredLink, setHoveredLink] = useState<string | null>(null);
 
   return (
-    <footer className="relative w-full px-3 pb-6 pt-16 sm:px-6 sm:pt-24">
-      <div className="mx-auto w-full max-w-5xl rounded-[24px] border border-white/10 bg-white/[0.02] px-5 py-8 backdrop-blur-md sm:rounded-[32px] sm:px-10 sm:py-14">
+    <footer className="relative w-full px-3 pb-4 pt-6 sm:px-6 sm:pb-6 sm:pt-8 [@media(max-height:780px)]:pb-3 [@media(max-height:780px)]:pt-2">
+      <div className="mx-auto w-full max-w-5xl rounded-[24px] border border-white/10 bg-white/[0.02] px-5 py-8 backdrop-blur-md sm:rounded-[32px] sm:px-10 sm:py-12 [@media(max-height:780px)]:px-8 [@media(max-height:780px)]:py-5">
         {/* Eyebrow row */}
         <div className="flex min-w-0 w-full flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <span className="font-mono text-[10px] uppercase tracking-widest text-white/40 sm:text-xs">
@@ -75,7 +75,7 @@ export function Footer() {
         {/* Big closing statement */}
         <HighlightTrigger
           targetId="contact"
-          className="group mt-6 block w-full break-words text-3xl font-extrabold uppercase leading-[0.95] tracking-tighter text-white transition-colors sm:mt-8 sm:w-fit sm:text-6xl md:text-7xl"
+          className="group mt-6 block w-full break-words text-3xl font-extrabold uppercase leading-[0.95] tracking-tighter text-white transition-colors sm:mt-8 sm:w-fit sm:text-6xl md:text-7xl [@media(max-height:780px)]:mt-3 [@media(max-height:780px)]:text-4xl"
         >
           Let&apos;s build
           <br />
@@ -86,7 +86,7 @@ export function Footer() {
         </HighlightTrigger>
 
         {/* Link columns */}
-        <div className="mt-8 grid grid-cols-1 gap-8 border-t border-white/10 pt-8 sm:mt-12 sm:grid-cols-4">
+        <div className="mt-8 grid grid-cols-1 gap-8 border-t border-white/10 pt-8 sm:mt-10 sm:grid-cols-4 [@media(max-height:780px)]:mt-4 [@media(max-height:780px)]:gap-5 [@media(max-height:780px)]:pt-4">
           <div className="sm:col-span-2">
             <p className="max-w-xs text-xs leading-relaxed text-zinc-400 sm:text-sm">
               Building web and AI projects from idea to deployment: full-stack
@@ -160,7 +160,7 @@ export function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-8 border-t border-white/10 pt-6 font-mono text-[11px] text-neutral-400 sm:mt-12 sm:text-xs">
+        <div className="mt-8 border-t border-white/10 pt-6 font-mono text-[11px] text-neutral-400 sm:mt-10 sm:text-xs [@media(max-height:780px)]:mt-4 [@media(max-height:780px)]:pt-3">
           <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
             {/* Left: Signature + Copyright */}
             <div className="flex flex-wrap items-center gap-3 sm:gap-4">

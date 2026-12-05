@@ -211,14 +211,14 @@ export default function Home() {
 
       <section 
         id="services" 
-        className="min-h-[100dvh] h-auto w-full snap-start shrink-0 flex items-center justify-center px-4 pt-24 pb-8 sm:pt-28 sm:pb-10"
+        className="min-h-screen h-auto md:h-[100dvh] w-full snap-start shrink-0 flex items-center justify-center px-4 pt-20 md:pt-24 pb-4 md:overflow-hidden"
       >
         <div className="w-full max-w-2xl mx-auto">
           <FastTrackCard />
         </div>
       </section>
 
-      <section id="footer" className="min-h-screen h-auto md:h-screen w-full snap-start shrink-0 flex items-end">
+      <section id="footer" className="min-h-screen h-auto md:h-[100dvh] w-full snap-start shrink-0 flex items-end md:pt-24 md:overflow-hidden">
         <Footer />
       </section>
     </div>
