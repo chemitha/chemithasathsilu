@@ -5,11 +5,11 @@ import { Tooltip } from './Tooltip';
 
 export function FastTrackCard() {
   return (
-    <section className="py-12 sm:py-24 flex justify-center items-center bg-transparent">
-      <div className="w-full max-w-lg rounded-3xl border border-white/10 bg-white/[0.02] backdrop-blur-md p-5 sm:p-10 shadow-2xl transition-all duration-500 hover:border-white/20 hover:bg-white/[0.03]">
+    <div className="w-full flex justify-center items-center bg-transparent">
+      <div className="w-full max-w-lg rounded-3xl border border-white/10 bg-white/[0.02] backdrop-blur-md p-5 sm:p-7 lg:p-8 shadow-2xl transition-all duration-500 hover:border-white/20 hover:bg-white/[0.03]">
         
         {/* Top Badge & Turnaround Indicator */}
-        <div className="flex flex-wrap sm:flex-col sm:items-start items-center justify-between gap-2 sm:gap-3 pb-5 border-b border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/10">
           <div className="flex items-center gap-2">
             <span className="relative flex h-2 w-2 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -25,8 +25,8 @@ export function FastTrackCard() {
         </div>
 
         {/* Header & Value Proposition */}
-        <div className="mt-6 space-y-3">
-          <h3 className="text-xl sm:text-3xl font-extrabold tracking-tight text-white leading-tight">
+        <div className="mt-4 sm:mt-5 space-y-2">
+          <h3 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold tracking-tight text-white leading-tight">
             Production-Ready Software Built in Days
           </h3>
           <p className="text-xs sm:text-sm leading-relaxed text-zinc-400">
@@ -35,11 +35,11 @@ export function FastTrackCard() {
         </div>
 
         {/* Deliverables Checklist */}
-        <div className="mt-8 pt-6 border-t border-white/10 space-y-4">
+        <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-white/10 space-y-2.5 sm:space-y-3">
           <span className="font-mono text-xs tracking-wider text-zinc-500 uppercase font-semibold block">
             What's Included
           </span>
-          <ul className="space-y-3 text-xs sm:text-sm text-zinc-300 font-sans">
+          <ul className="space-y-2 sm:space-y-2.5 text-xs sm:text-sm text-zinc-300 font-sans">
             {[
               "Full-stack MVP built and deployed in days",
               "Plug-and-play integration with your team's existing stack",
@@ -58,7 +58,7 @@ export function FastTrackCard() {
         </div>
 
         {/* Call to Action Buttons */}
-        <div className="mt-8 pt-6 border-t border-white/10 grid grid-cols-1 gap-3">
+        <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
           
           {/* Schedule Intro Button */}
           <Tooltip content="Schedule a 15 minute Call" side="up" delay={150} className="w-full">
@@ -66,7 +66,7 @@ export function FastTrackCard() {
               href="https://cal.com/chemithasathsilu/15min" 
               target="_blank"
               rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-semibold text-black transition hover:bg-zinc-200 active:scale-[0.98]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 sm:py-3 text-xs font-semibold text-black transition hover:bg-zinc-200 active:scale-[0.98]"
             >
               <Calendar className="h-4 w-4" />
               Schedule Intro
@@ -77,7 +77,7 @@ export function FastTrackCard() {
           <Tooltip content="Send me an Email" side="up" delay={150} className="w-full">
             <a
               href="mailto:me@chemitha.com"
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs font-semibold text-zinc-300 transition hover:bg-white/10 hover:text-white active:scale-[0.98]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 sm:py-3 text-xs font-semibold text-zinc-300 transition hover:bg-white/10 hover:text-white active:scale-[0.98]"
             >
               <Mail className="h-4 w-4" />
               Direct Email
@@ -87,13 +87,13 @@ export function FastTrackCard() {
         </div>
 
         {/* Footer Note */}
-        <div className="mt-4 text-center">
+        <div className="mt-3 sm:mt-4 text-center">
           <span className="font-mono text-[10px] sm:text-[11px] text-zinc-500">
             Custom scope built per project · Direct response &lt; 12 hrs
           </span>
         </div>
 
       </div>
-    </section>
+    </div>
   );
 }

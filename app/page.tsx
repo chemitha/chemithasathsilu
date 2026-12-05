@@ -211,7 +211,7 @@ export default function Home() {
 
       <section 
         id="services" 
-        className="min-h-screen h-auto md:h-screen w-full snap-start shrink-0 flex items-center justify-center px-4"
+        className="min-h-[100dvh] h-auto w-full snap-start shrink-0 flex items-center justify-center px-4 pt-24 pb-8 sm:pt-28 sm:pb-10"
       >
         <div className="w-full max-w-2xl mx-auto">
           <FastTrackCard />
