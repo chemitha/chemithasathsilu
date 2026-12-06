@@ -52,12 +52,17 @@ export async function PATCH(
 
     if (!res.ok) {
       const text = await res.text().catch(() => "");
+      const mappedStatus =
+        res.status === 401 || res.status === 403 ? 502 : res.status;
       return NextResponse.json(
         {
-          error: `Engine returned ${res.status}`,
+          error:
+            res.status === 401 || res.status === 403
+              ? `Engine rejected group update (${res.status}). Check ENGINE_ADMIN_SECRET.`
+              : `Engine returned ${res.status}`,
           details: text || res.statusText,
         },
-        { status: res.status }
+        { status: mappedStatus }
       );
     }
 

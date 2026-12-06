@@ -91,3 +91,29 @@ body {
 #contact.is-highlighted a {
   animation: contact-pop 900ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+
+/* Force visible native cursors inside /app/board */
+.board-cursor-root,
+.board-cursor-root * {
+  cursor: auto !important;
+}
+
+.board-cursor-root a,
+.board-cursor-root button,
+.board-cursor-root select,
+.board-cursor-root [role="button"] {
+  cursor: pointer !important;
+}
+
+.board-cursor-root input,
+.board-cursor-root textarea {
+  cursor: text !important;
+}
+
+.board-cursor-root [draggable="true"] {
+  cursor: grab !important;
+}
+
+.board-cursor-root [draggable="true"]:active {
+  cursor: grabbing !important;
+}

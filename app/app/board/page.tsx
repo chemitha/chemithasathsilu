@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   FolderPlus,
   GripVertical,
   Lock,
@@ -106,6 +108,7 @@ export default function AppBoardPage() {
   const [configured, setConfigured] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [passcode, setPasscode] = useState("");
+  const [showPasscode, setShowPasscode] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -486,7 +489,7 @@ export default function AppBoardPage() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center !cursor-auto">
+      <div className="board-cursor-root min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
       </div>
     );
@@ -494,7 +497,7 @@ export default function AppBoardPage() {
 
   if (!authenticated) {
     return (
-      <div className="min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center px-4 !cursor-auto">
+      <div className="board-cursor-root min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center px-4">
         <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-white/[0.02] p-6 sm:p-8 backdrop-blur-md shadow-2xl">
           <div className="flex items-center gap-3 mb-5">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5">
@@ -515,22 +518,37 @@ export default function AppBoardPage() {
             </div>
           ) : (
             <form onSubmit={handleLogin} className="space-y-3">
-              <input
-                type="password"
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                placeholder="Enter admin passcode"
-                className="w-full rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none !cursor-text"
-                autoFocus
-                required
-              />
+              <div className="relative">
+                <input
+                  type={showPasscode ? "text" : "password"}
+                  value={passcode}
+                  onChange={(e) => setPasscode(e.target.value)}
+                  placeholder="Enter admin passcode"
+                  autoComplete="current-password"
+                  className="w-full rounded-xl border border-white/10 bg-black/50 pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none"
+                  autoFocus
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPasscode((prev) => !prev)}
+                  aria-label={showPasscode ? "Hide passcode" : "Show passcode"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors"
+                >
+                  {showPasscode ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
               {authError && (
                 <p className="text-xs font-mono text-red-400">{authError}</p>
               )}
               <button
                 type="submit"
                 disabled={isLoggingIn}
-                className="w-full rounded-xl bg-white py-2.5 text-xs font-semibold text-black transition hover:bg-zinc-200 disabled:opacity-50 !cursor-pointer"
+                className="w-full rounded-xl bg-white py-2.5 text-xs font-semibold text-black transition hover:bg-zinc-200 disabled:opacity-50"
               >
                 {isLoggingIn ? "Verifying..." : "Unlock Board"}
               </button>
@@ -542,7 +560,7 @@ export default function AppBoardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col !cursor-auto">
+    <div className="board-cursor-root min-h-screen bg-[#0a0a0a] text-white flex flex-col">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a0a0a]/90 backdrop-blur-md px-4 sm:px-6 py-4">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
