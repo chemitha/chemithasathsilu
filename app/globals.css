@@ -117,3 +117,13 @@ body {
 .board-cursor-root [draggable="true"]:active {
   cursor: grabbing !important;
 }
+
+.board-cursor-root .board-canvas {
+  cursor: grab !important;
+}
+
+.board-cursor-root .board-canvas.is-panning,
+.board-cursor-root .board-canvas.is-panning * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}

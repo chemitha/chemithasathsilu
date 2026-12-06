@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Copy,
+  Crosshair,
   ExternalLink,
   Eye,
   EyeOff,
@@ -127,6 +128,89 @@ export default function AppBoardPage() {
   const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Bounded whiteboard pan state
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const canvasContentRef = useRef<HTMLDivElement | null>(null);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const panStartRef = useRef<{
+    clientX: number;
+    clientY: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
+
+  const clampPan = useCallback((nextX: number, nextY: number) => {
+    const vp = viewportRef.current;
+    const content = canvasContentRef.current;
+    if (!vp || !content) return { x: 0, y: 0 };
+
+    const minX = Math.min(0, vp.clientWidth - content.scrollWidth);
+    const minY = Math.min(0, vp.clientHeight - content.scrollHeight);
+
+    return {
+      x: Math.max(minX, Math.min(0, nextX)),
+      y: Math.max(minY, Math.min(0, nextY)),
+    };
+  }, []);
+
+  // Re-clamp pan whenever content or window resizes
+  useEffect(() => {
+    const handleResize = () => {
+      setPan((prev) => clampPan(prev.x, prev.y));
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [clampPan, leads.length, customGroups.length, searchQuery]);
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    // Don't start panning if user clicked an interactive element or draggable card
+    if (
+      e.button === 0 &&
+      target.closest(
+        'button, a, input, select, textarea, form, [draggable="true"]'
+      )
+    ) {
+      return;
+    }
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsPanning(true);
+    panStartRef.current = {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isPanning || !panStartRef.current) return;
+    const dx = e.clientX - panStartRef.current.clientX;
+    const dy = e.clientY - panStartRef.current.clientY;
+    setPan(clampPan(panStartRef.current.panX + dx, panStartRef.current.panY + dy));
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isPanning) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsPanning(false);
+    panStartRef.current = null;
+  };
+
+  const handleCanvasWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const dx = e.shiftKey ? -e.deltaY : -e.deltaX;
+    const dy = e.shiftKey ? 0 : -e.deltaY;
+    setPan((prev) => clampPan(prev.x + dx, prev.y + dy));
+  };
 
   // Tick every 30s for expiry countdowns
   useEffect(() => {
@@ -266,6 +350,11 @@ export default function AppBoardPage() {
     const normalized = nextGroup ? slugifyGroup(nextGroup) : null;
     if (normalized === "board") return;
 
+    const currentLead = leads.find((l) => l.slug === slug);
+    if (currentLead && (currentLead.group || null) === normalized) {
+      return;
+    }
+
     const previousLeads = leads;
     setLeads((prev) =>
       prev.map((l) => (l.slug === slug ? { ...l, group: normalized } : l))
@@ -304,13 +393,21 @@ export default function AppBoardPage() {
     }
   };
 
+  const sanitizedNewGroup = useMemo(
+    () => slugifyGroup(newGroupName),
+    [newGroupName]
+  );
+  const isValidNewGroup = Boolean(
+    sanitizedNewGroup &&
+      sanitizedNewGroup !== "board" &&
+      /^[a-z0-9-_]+$/.test(newGroupName.trim().toLowerCase()) &&
+      !allGroups.includes(sanitizedNewGroup)
+  );
+
   const handleCreateGroup = (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = slugifyGroup(newGroupName);
-    if (!clean || clean === "board") return;
-    if (!allGroups.includes(clean)) {
-      persistCustomGroups([...customGroups, clean]);
-    }
+    if (!isValidNewGroup) return;
+    persistCustomGroups([...customGroups, sanitizedNewGroup]);
     setNewGroupName("");
   };
 
@@ -388,7 +485,7 @@ export default function AppBoardPage() {
         }}
         className={`group rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 transition-all hover:border-white/20 hover:bg-white/[0.05] !cursor-grab active:!cursor-grabbing ${
           isDragging ? "opacity-40 scale-[0.98]" : ""
-        } ${isSaving ? "opacity-60 pointer-events-none" : ""}`}
+        } ${isSaving ? "pointer-events-none" : ""}`}
       >
         {/* Top row: grip + slug + status badge */}
         <div className="flex items-start justify-between gap-2">
@@ -560,7 +657,7 @@ export default function AppBoardPage() {
   }
 
   return (
-    <div className="board-cursor-root min-h-screen bg-[#0a0a0a] text-white flex flex-col">
+    <div className="board-cursor-root h-screen overflow-hidden bg-[#0a0a0a] text-white flex flex-col">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a0a0a]/90 backdrop-blur-md px-4 sm:px-6 py-4">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
@@ -589,23 +686,46 @@ export default function AppBoardPage() {
               />
             </div>
 
-            {/* New Group */}
-            <form onSubmit={handleCreateGroup} className="flex items-center gap-1.5">
+            {/* New Group (inline button inside input) */}
+            <form onSubmit={handleCreateGroup} className="relative flex items-center">
               <input
                 type="text"
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
                 placeholder="New group (e.g. vg)"
-                className="w-36 sm:w-44 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none !cursor-text"
+                className="w-48 sm:w-56 rounded-xl border border-white/10 bg-white/[0.03] pl-3 pr-16 py-2 font-mono text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-black transition hover:bg-zinc-200 !cursor-pointer"
+                disabled={!isValidNewGroup}
+                title={
+                  isValidNewGroup
+                    ? `Create group "${sanitizedNewGroup}"`
+                    : "Enter valid URL characters (a-z, 0-9, -, _)"
+                }
+                className={`absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                  isValidNewGroup
+                    ? "bg-white text-black hover:bg-zinc-200"
+                    : "bg-white/5 text-zinc-500 border border-white/10 opacity-60 !cursor-not-allowed"
+                }`}
               >
-                <FolderPlus className="h-3.5 w-3.5" />
+                <FolderPlus className="h-3 w-3" />
                 Add
               </button>
             </form>
+
+            {/* Reset Pan */}
+            {(pan.x !== 0 || pan.y !== 0) && (
+              <button
+                type="button"
+                onClick={() => setPan({ x: 0, y: 0 })}
+                title="Reset canvas view"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                Reset
+              </button>
+            )}
 
             {/* Refresh */}
             <button
@@ -646,9 +766,31 @@ export default function AppBoardPage() {
         )}
       </header>
 
-      {/* Kanban Columns */}
-      <main className="flex-1 overflow-x-auto px-4 sm:px-6 py-6">
-        <div className="mx-auto flex max-w-[1600px] items-start gap-4 pb-6">
+      {/* Bounded Whiteboard Canvas */}
+      <main
+        ref={viewportRef}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerUp}
+        onWheel={handleCanvasWheel}
+        style={{
+          backgroundImage:
+            "radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px)",
+          backgroundSize: "24px 24px",
+          backgroundPosition: `${pan.x}px ${pan.y}px`,
+        }}
+        className={`board-canvas relative flex-1 overflow-hidden touch-none ${
+          isPanning ? "is-panning" : ""
+        }`}
+      >
+        <div
+          ref={canvasContentRef}
+          style={{
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
+          }}
+          className="inline-flex min-w-full items-start gap-4 p-6 pb-12 will-change-transform"
+        >
           {/* Ungrouped Column */}
           <section
             onDragOver={(e) => {
@@ -659,6 +801,7 @@ export default function AppBoardPage() {
             onDrop={(e) => {
               e.preventDefault();
               const slug = e.dataTransfer.getData("text/plain") || draggedSlug;
+              setDraggedSlug(null);
               setDragOverColumn(null);
               if (slug) assignGroup(slug, null);
             }}
@@ -711,6 +854,7 @@ export default function AppBoardPage() {
                   e.preventDefault();
                   const slug =
                     e.dataTransfer.getData("text/plain") || draggedSlug;
+                  setDraggedSlug(null);
                   setDragOverColumn(null);
                   if (slug) assignGroup(slug, groupName);
                 }}
