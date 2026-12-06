@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -124,6 +126,8 @@ export default function AppBoardPage() {
   const [newGroupName, setNewGroupName] = useState("");
   const [draggedSlug, setDraggedSlug] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
+  const [draggedGroup, setDraggedGroup] = useState<string | null>(null);
+  const [dragOverGroupBox, setDragOverGroupBox] = useState<string | null>(null);
   const [savingSlugs, setSavingSlugs] = useState<Record<string, boolean>>({});
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
@@ -280,13 +284,23 @@ export default function AppBoardPage() {
     setLeads([]);
   };
 
-  // All distinct groups (from serverGroups + leads)
+  // Preserve exact group order from serverGroups, appending any lead.group not yet in serverGroups
   const allGroups = useMemo(() => {
-    const set = new Set<string>(serverGroups);
-    for (const lead of leads) {
-      if (lead.group) set.add(lead.group);
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    for (const g of serverGroups) {
+      if (g && !seen.has(g)) {
+        seen.add(g);
+        ordered.push(g);
+      }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    for (const lead of leads) {
+      if (lead.group && !seen.has(lead.group)) {
+        seen.add(lead.group);
+        ordered.push(lead.group);
+      }
+    }
+    return ordered;
   }, [serverGroups, leads]);
 
   // Filtered leads by search query
@@ -469,6 +483,54 @@ export default function AppBoardPage() {
         err instanceof Error ? err.message : "Failed to delete group"
       );
     }
+  };
+
+  const persistGroupOrder = async (nextOrder: string[]) => {
+    const prevGroups = serverGroups;
+    setServerGroups(nextOrder);
+    setLeadsError(null);
+
+    try {
+      const res = await fetch("/api/board/groups/order", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groups: nextOrder }),
+      });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Failed to save group order");
+      }
+    } catch (err: unknown) {
+      setServerGroups(prevGroups);
+      setLeadsError(
+        err instanceof Error ? err.message : "Failed to save group order"
+      );
+    }
+  };
+
+  const moveGroup = (groupName: string, delta: -1 | 1) => {
+    const idx = allGroups.indexOf(groupName);
+    const targetIdx = idx + delta;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= allGroups.length) return;
+    const next = [...allGroups];
+    const [item] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, item);
+    persistGroupOrder(next);
+  };
+
+  const reorderGroupTo = (sourceGroup: string, targetGroup: string) => {
+    if (sourceGroup === targetGroup) return;
+    const fromIdx = allGroups.indexOf(sourceGroup);
+    const toIdx = allGroups.indexOf(targetGroup);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const next = [...allGroups];
+    const [item] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, item);
+    persistGroupOrder(next);
   };
 
   const toggleCardCollapse = (slug: string) => {
@@ -968,11 +1030,14 @@ export default function AppBoardPage() {
           </section>
 
           {/* Group Columns */}
-          {allGroups.map((groupName) => {
+          {allGroups.map((groupName, groupIndex) => {
             const groupLeads = filteredLeads.filter(
               (l) => l.group === groupName
             );
-            const isDropTarget = dragOverColumn === groupName;
+            const isUidDropTarget = dragOverColumn === groupName;
+            const isGroupDropTarget =
+              dragOverGroupBox === groupName && draggedGroup !== groupName;
+            const isGroupDragging = draggedGroup === groupName;
             const isRenaming = renamingGroup === groupName;
             const isConfirmingDelete = confirmDeleteGroup === groupName;
             const groupAllCollapsed = areAllCollapsed(groupLeads);
@@ -982,24 +1047,72 @@ export default function AppBoardPage() {
                 key={groupName}
                 onDragOver={(e) => {
                   e.preventDefault();
-                  setDragOverColumn(groupName);
+                  const isGroupDrag =
+                    Boolean(draggedGroup) ||
+                    e.dataTransfer.types.includes("application/x-board-group");
+                  if (isGroupDrag) {
+                    setDragOverGroupBox(groupName);
+                    setDragOverColumn(null);
+                  } else {
+                    setDragOverColumn(groupName);
+                    setDragOverGroupBox(null);
+                  }
                 }}
-                onDragLeave={() => setDragOverColumn(null)}
+                onDragLeave={() => {
+                  setDragOverColumn(null);
+                  setDragOverGroupBox(null);
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
+                  const sourceGroup =
+                    e.dataTransfer.getData("application/x-board-group") ||
+                    draggedGroup;
+                  setDraggedGroup(null);
+                  setDragOverGroupBox(null);
+
+                  if (sourceGroup) {
+                    setDragOverColumn(null);
+                    reorderGroupTo(sourceGroup, groupName);
+                    return;
+                  }
+
                   const slug =
                     e.dataTransfer.getData("text/plain") || draggedSlug;
                   setDraggedSlug(null);
                   setDragOverColumn(null);
                   if (slug) assignGroup(slug, groupName);
                 }}
-                className={`w-80 shrink-0 rounded-3xl border p-4 transition-colors ${
-                  isDropTarget
+                className={`w-80 shrink-0 rounded-3xl border p-4 transition-all ${
+                  isGroupDragging ? "opacity-40 scale-[0.98]" : ""
+                } ${
+                  isGroupDropTarget
+                    ? "border-sky-400/60 bg-sky-500/[0.07]"
+                    : isUidDropTarget
                     ? "border-emerald-400/50 bg-emerald-500/[0.06]"
                     : "border-white/10 bg-[#0d0d0d]/95"
                 }`}
               >
-                <div className="mb-3 flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                <div
+                  draggable={!isRenaming && !isConfirmingDelete}
+                  onDragStart={(e) => {
+                    e.stopPropagation();
+                    setDraggedGroup(groupName);
+                    e.dataTransfer.setData(
+                      "application/x-board-group",
+                      groupName
+                    );
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragEnd={() => {
+                    setDraggedGroup(null);
+                    setDragOverGroupBox(null);
+                  }}
+                  className={`mb-3 flex items-center justify-between gap-2 pb-3 border-b border-white/10 ${
+                    !isRenaming && !isConfirmingDelete
+                      ? "!cursor-grab active:!cursor-grabbing"
+                      : ""
+                  }`}
+                >
                   {isRenaming ? (
                     <form
                       onSubmit={(e) => {
@@ -1053,18 +1166,39 @@ export default function AppBoardPage() {
                     </div>
                   ) : (
                     <>
-                      <div className="min-w-0">
-                        <h2 className="font-mono text-sm font-semibold text-white truncate">
-                          {groupName}
-                        </h2>
-                        <p className="font-mono text-[10px] text-zinc-500 truncate">
-                          /app/{groupName}/[uid]
-                        </p>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <GripVertical className="h-3.5 w-3.5 text-zinc-600 shrink-0" />
+                        <div className="min-w-0">
+                          <h2 className="font-mono text-sm font-semibold text-white truncate">
+                            {groupName}
+                          </h2>
+                          <p className="font-mono text-[10px] text-zinc-500 truncate">
+                            /app/{groupName}/[uid]
+                          </p>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-xs text-zinc-300">
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-xs text-zinc-300 mr-0.5">
                           {groupLeads.length}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => moveGroup(groupName, -1)}
+                          disabled={groupIndex === 0}
+                          title="Move group left"
+                          className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors disabled:opacity-25"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveGroup(groupName, 1)}
+                          disabled={groupIndex === allGroups.length - 1}
+                          title="Move group right"
+                          className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors disabled:opacity-25"
+                        >
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
                         {groupLeads.length > 0 && (
                           <button
                             type="button"
