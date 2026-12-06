@@ -3,6 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   Crosshair,
   ExternalLink,
@@ -127,50 +131,28 @@ export default function AppBoardPage() {
 
   const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<string | null>(null);
+  const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Bounded whiteboard pan state
+  // Scrollable whiteboard pan state (keeps native scrollbars + grab-to-pan)
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const canvasContentRef = useRef<HTMLDivElement | null>(null);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isScrolled, setIsScrolled] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef<{
     clientX: number;
     clientY: number;
-    panX: number;
-    panY: number;
+    scrollLeft: number;
+    scrollTop: number;
   } | null>(null);
-
-  const clampPan = useCallback((nextX: number, nextY: number) => {
-    const vp = viewportRef.current;
-    const content = canvasContentRef.current;
-    if (!vp || !content) return { x: 0, y: 0 };
-
-    const minX = Math.min(0, vp.clientWidth - content.scrollWidth);
-    const minY = Math.min(0, vp.clientHeight - content.scrollHeight);
-
-    return {
-      x: Math.max(minX, Math.min(0, nextX)),
-      y: Math.max(minY, Math.min(0, nextY)),
-    };
-  }, []);
-
-  // Re-clamp pan whenever content or window resizes
-  useEffect(() => {
-    const handleResize = () => {
-      setPan((prev) => clampPan(prev.x, prev.y));
-    };
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [clampPan, leads.length, customGroups.length, searchQuery]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.button !== 1) return;
     const target = e.target as HTMLElement | null;
-    if (!target) return;
+    const vp = viewportRef.current;
+    if (!target || !vp) return;
 
-    // Don't start panning if user clicked an interactive element or draggable card
+    // Don't start panning if user clicked an interactive element, scrollbar, or draggable card
     if (
       e.button === 0 &&
       target.closest(
@@ -180,21 +162,30 @@ export default function AppBoardPage() {
       return;
     }
 
+    // Ignore clicks on the native scrollbar track/thumb
+    if (
+      e.clientX >= vp.getBoundingClientRect().left + vp.clientWidth ||
+      e.clientY >= vp.getBoundingClientRect().top + vp.clientHeight
+    ) {
+      return;
+    }
+
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsPanning(true);
     panStartRef.current = {
       clientX: e.clientX,
       clientY: e.clientY,
-      panX: pan.x,
-      panY: pan.y,
+      scrollLeft: vp.scrollLeft,
+      scrollTop: vp.scrollTop,
     };
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isPanning || !panStartRef.current) return;
+    if (!isPanning || !panStartRef.current || !viewportRef.current) return;
     const dx = e.clientX - panStartRef.current.clientX;
     const dy = e.clientY - panStartRef.current.clientY;
-    setPan(clampPan(panStartRef.current.panX + dx, panStartRef.current.panY + dy));
+    viewportRef.current.scrollLeft = panStartRef.current.scrollLeft - dx;
+    viewportRef.current.scrollTop = panStartRef.current.scrollTop - dy;
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -204,12 +195,6 @@ export default function AppBoardPage() {
     }
     setIsPanning(false);
     panStartRef.current = null;
-  };
-
-  const handleCanvasWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    const dx = e.shiftKey ? -e.deltaY : -e.deltaX;
-    const dy = e.shiftKey ? 0 : -e.deltaY;
-    setPan((prev) => clampPan(prev.x + dx, prev.y + dy));
   };
 
   // Tick every 30s for expiry countdowns
@@ -429,11 +414,40 @@ export default function AppBoardPage() {
   };
 
   const handleDeleteGroup = async (groupName: string) => {
+    setConfirmDeleteGroup(null);
     const affected = leads.filter((l) => l.group === groupName);
     persistCustomGroups(customGroups.filter((g) => g !== groupName));
     for (const lead of affected) {
       await assignGroup(lead.slug, null);
     }
+  };
+
+  const toggleCardCollapse = (slug: string) => {
+    setCollapsedCards((prev) => ({ ...prev, [slug]: !prev[slug] }));
+  };
+
+  const areAllCollapsed = (targetLeads: EngineLead[]) =>
+    targetLeads.length > 0 && targetLeads.every((l) => Boolean(collapsedCards[l.slug]));
+
+  const toggleGroupCollapse = (targetLeads: EngineLead[]) => {
+    if (targetLeads.length === 0) return;
+    const nextState = !areAllCollapsed(targetLeads);
+    setCollapsedCards((prev) => {
+      const copy = { ...prev };
+      for (const l of targetLeads) {
+        copy[l.slug] = nextState;
+      }
+      return copy;
+    });
+  };
+
+  const allBoardCollapsed = useMemo(
+    () => areAllCollapsed(filteredLeads),
+    [filteredLeads, collapsedCards]
+  );
+
+  const toggleAllCollapse = () => {
+    toggleGroupCollapse(filteredLeads);
   };
 
   const getCanonicalPath = (lead: EngineLead) =>
@@ -460,6 +474,7 @@ export default function AppBoardPage() {
     const canonicalPath = getCanonicalPath(lead);
     const isSaving = Boolean(savingSlugs[lead.slug]);
     const isDragging = draggedSlug === lead.slug;
+    const isCollapsed = Boolean(collapsedCards[lead.slug]);
 
     const countdownColor =
       countdown.tone === "emerald"
@@ -483,103 +498,123 @@ export default function AppBoardPage() {
           setDraggedSlug(null);
           setDragOverColumn(null);
         }}
-        className={`group rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 transition-all hover:border-white/20 hover:bg-white/[0.05] !cursor-grab active:!cursor-grabbing ${
-          isDragging ? "opacity-40 scale-[0.98]" : ""
-        } ${isSaving ? "pointer-events-none" : ""}`}
+        className={`group rounded-2xl border border-white/10 bg-white/[0.03] transition-all hover:border-white/20 hover:bg-white/[0.05] !cursor-grab active:!cursor-grabbing ${
+          isCollapsed ? "px-3 py-2" : "p-3.5"
+        } ${isDragging ? "opacity-40 scale-[0.98]" : ""} ${
+          isSaving ? "pointer-events-none" : ""
+        }`}
       >
-        {/* Top row: grip + slug + status badge */}
-        <div className="flex items-start justify-between gap-2">
+        {/* Top row: grip + slug + status badge + collapse button */}
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <GripVertical className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
             <span className="font-mono text-xs font-semibold text-white truncate">
               {lead.slug}
             </span>
           </div>
-          <span
-            className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${badge.className}`}
-          >
-            {badge.label}
-          </span>
-        </div>
-
-        {/* Expiry & deployedUrl */}
-        <div className="mt-2.5 space-y-1 text-[11px]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-zinc-500 font-mono">Expiry</span>
-            <span className={`font-mono ${countdownColor}`}>
-              {countdown.label}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${badge.className}`}
+            >
+              {badge.label}
             </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-zinc-500 font-mono shrink-0">Target</span>
-            {lead.deployedUrl ? (
-              <a
-                href={lead.deployedUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="truncate font-mono text-zinc-400 hover:text-white transition-colors !cursor-pointer"
-                title={lead.deployedUrl}
-              >
-                {lead.deployedUrl.replace(/^https?:\/\//, "")}
-              </a>
-            ) : (
-              <span className="font-mono text-zinc-600">Not deployed</span>
-            )}
-          </div>
-        </div>
-
-        {/* Canonical URL + Copy + Open */}
-        <div className="mt-3 flex items-center justify-between gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5">
-          <span
-            className="truncate font-mono text-[11px] text-zinc-300"
-            title={canonicalPath}
-          >
-            {canonicalPath}
-          </span>
-          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => handleCopyUrl(lead)}
-              title="Copy canonical URL"
-              className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
+              onClick={() => toggleCardCollapse(lead.slug)}
+              title={isCollapsed ? "Expand card" : "Collapse card"}
+              className="rounded-lg p-0.5 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors"
             >
-              {copiedSlug === lead.slug ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              {isCollapsed ? (
+                <ChevronDown className="h-3.5 w-3.5" />
               ) : (
-                <Copy className="h-3.5 w-3.5" />
+                <ChevronUp className="h-3.5 w-3.5" />
               )}
             </button>
-            <a
-              href={canonicalPath}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open in new tab"
-              className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
           </div>
         </div>
 
-        {/* Inline group selector (mobile fallback & quick move) */}
-        <div className="mt-2.5 flex items-center justify-between gap-2">
-          <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-            Group
-          </label>
-          <select
-            value={lead.group || ""}
-            onChange={(e) => assignGroup(lead.slug, e.target.value || null)}
-            disabled={isSaving}
-            className="max-w-[160px] rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-white/30 focus:outline-none !cursor-pointer"
-          >
-            <option value="">Ungrouped</option>
-            {allGroups.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!isCollapsed && (
+          <>
+            {/* Expiry & deployedUrl */}
+            <div className="mt-2.5 space-y-1 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-zinc-500 font-mono">Expiry</span>
+                <span className={`font-mono ${countdownColor}`}>
+                  {countdown.label}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-zinc-500 font-mono shrink-0">Target</span>
+                {lead.deployedUrl ? (
+                  <a
+                    href={lead.deployedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="truncate font-mono text-zinc-400 hover:text-white transition-colors !cursor-pointer"
+                    title={lead.deployedUrl}
+                  >
+                    {lead.deployedUrl.replace(/^https?:\/\//, "")}
+                  </a>
+                ) : (
+                  <span className="font-mono text-zinc-600">Not deployed</span>
+                )}
+              </div>
+            </div>
+
+            {/* Canonical URL + Copy + Open */}
+            <div className="mt-3 flex items-center justify-between gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5">
+              <span
+                className="truncate font-mono text-[11px] text-zinc-300"
+                title={canonicalPath}
+              >
+                {canonicalPath}
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopyUrl(lead)}
+                  title="Copy canonical URL"
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
+                >
+                  {copiedSlug === lead.slug ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <a
+                  href={canonicalPath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open in new tab"
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+
+            {/* Inline group selector (mobile fallback & quick move) */}
+            <div className="mt-2.5 flex items-center justify-between gap-2">
+              <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                Group
+              </label>
+              <select
+                value={lead.group || ""}
+                onChange={(e) => assignGroup(lead.slug, e.target.value || null)}
+                disabled={isSaving}
+                className="max-w-[160px] rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-white/30 focus:outline-none !cursor-pointer"
+              >
+                <option value="">Ungrouped</option>
+                {allGroups.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        )}
       </div>
     );
   };
@@ -714,12 +749,43 @@ export default function AppBoardPage() {
               </button>
             </form>
 
+            {/* Universal Collapse / Expand All */}
+            <button
+              type="button"
+              onClick={toggleAllCollapse}
+              disabled={filteredLeads.length === 0}
+              title={
+                allBoardCollapsed
+                  ? "Expand all UID cards"
+                  : "Collapse all UID cards (slugs only)"
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+            >
+              {allBoardCollapsed ? (
+                <>
+                  <ChevronsUpDown className="h-3.5 w-3.5" />
+                  Expand All
+                </>
+              ) : (
+                <>
+                  <ChevronsDownUp className="h-3.5 w-3.5" />
+                  Collapse All
+                </>
+              )}
+            </button>
+
             {/* Reset Pan */}
-            {(pan.x !== 0 || pan.y !== 0) && (
+            {isScrolled && (
               <button
                 type="button"
-                onClick={() => setPan({ x: 0, y: 0 })}
-                title="Reset canvas view"
+                onClick={() => {
+                  viewportRef.current?.scrollTo({
+                    top: 0,
+                    left: 0,
+                    behavior: "smooth",
+                  });
+                }}
+                title="Reset canvas scroll"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/10 hover:text-white"
               >
                 <Crosshair className="h-3.5 w-3.5" />
@@ -766,30 +832,28 @@ export default function AppBoardPage() {
         )}
       </header>
 
-      {/* Bounded Whiteboard Canvas */}
+      {/* Scrollable + Grab-to-Pan Whiteboard Canvas */}
       <main
         ref={viewportRef}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
         onPointerCancel={handleCanvasPointerUp}
-        onWheel={handleCanvasWheel}
-        style={{
-          backgroundImage:
-            "radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px)",
-          backgroundSize: "24px 24px",
-          backgroundPosition: `${pan.x}px ${pan.y}px`,
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setIsScrolled(el.scrollLeft > 4 || el.scrollTop > 4);
         }}
-        className={`board-canvas relative flex-1 overflow-hidden touch-none ${
+        className={`board-canvas relative flex-1 overflow-auto ${
           isPanning ? "is-panning" : ""
         }`}
       >
         <div
-          ref={canvasContentRef}
           style={{
-            transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
+            backgroundImage:
+              "radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px)",
+            backgroundSize: "24px 24px",
           }}
-          className="inline-flex min-w-full items-start gap-4 p-6 pb-12 will-change-transform"
+          className="inline-flex min-w-full min-h-full items-start gap-4 p-6 pb-12"
         >
           {/* Ungrouped Column */}
           <section
@@ -808,7 +872,7 @@ export default function AppBoardPage() {
             className={`w-80 shrink-0 rounded-3xl border p-4 transition-colors ${
               dragOverColumn === "__ungrouped__"
                 ? "border-white/40 bg-white/[0.06]"
-                : "border-white/10 bg-white/[0.02]"
+                : "border-white/10 bg-[#0d0d0d]/95"
             }`}
           >
             <div className="mb-3 flex items-center justify-between gap-2 pb-3 border-b border-white/10">
@@ -818,12 +882,32 @@ export default function AppBoardPage() {
                   /app/[uid]
                 </p>
               </div>
-              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-xs text-zinc-300">
-                {ungroupedLeads.length}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-xs text-zinc-300">
+                  {ungroupedLeads.length}
+                </span>
+                {ungroupedLeads.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroupCollapse(ungroupedLeads)}
+                    title={
+                      areAllCollapsed(ungroupedLeads)
+                        ? "Expand all in Ungrouped"
+                        : "Collapse all in Ungrouped"
+                    }
+                    className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors"
+                  >
+                    {areAllCollapsed(ungroupedLeads) ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="space-y-3 min-h-[120px]">
+            <div className="space-y-2.5 min-h-[120px]">
               {ungroupedLeads.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center font-mono text-xs text-zinc-500">
                   {loadingLeads ? "Loading..." : "No ungrouped UIDs"}
@@ -841,6 +925,8 @@ export default function AppBoardPage() {
             );
             const isDropTarget = dragOverColumn === groupName;
             const isRenaming = renamingGroup === groupName;
+            const isConfirmingDelete = confirmDeleteGroup === groupName;
+            const groupAllCollapsed = areAllCollapsed(groupLeads);
 
             return (
               <section
@@ -861,7 +947,7 @@ export default function AppBoardPage() {
                 className={`w-80 shrink-0 rounded-3xl border p-4 transition-colors ${
                   isDropTarget
                     ? "border-emerald-400/50 bg-emerald-500/[0.06]"
-                    : "border-white/10 bg-white/[0.02]"
+                    : "border-white/10 bg-[#0d0d0d]/95"
                 }`}
               >
                 <div className="mb-3 flex items-center justify-between gap-2 pb-3 border-b border-white/10">
@@ -877,23 +963,45 @@ export default function AppBoardPage() {
                         type="text"
                         value={renameValue}
                         onChange={(e) => setRenameValue(e.target.value)}
-                        className="w-full rounded-lg border border-white/20 bg-black/60 px-2 py-1 font-mono text-xs text-white focus:outline-none !cursor-text"
+                        className="w-full rounded-lg border border-white/20 bg-black/60 px-2 py-1 font-mono text-xs text-white focus:outline-none"
                         autoFocus
                       />
                       <button
                         type="submit"
-                        className="rounded-lg p-1 text-emerald-400 hover:bg-white/10 !cursor-pointer"
+                        className="rounded-lg p-1 text-emerald-400 hover:bg-white/10"
                       >
                         <Check className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => setRenamingGroup(null)}
-                        className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 !cursor-pointer"
+                        className="rounded-lg p-1 text-zinc-400 hover:bg-white/10"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </form>
+                  ) : isConfirmingDelete ? (
+                    <div className="flex flex-1 items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-red-300 truncate">
+                        Delete &ldquo;{groupName}&rdquo;?
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGroup(groupName)}
+                          className="rounded-lg border border-red-500/40 bg-red-500/20 px-2 py-1 font-mono text-[10px] font-semibold text-red-200 hover:bg-red-500/30"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteGroup(null)}
+                          className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-zinc-300 hover:bg-white/10"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <>
                       <div className="min-w-0">
@@ -908,22 +1016,44 @@ export default function AppBoardPage() {
                         <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-xs text-zinc-300">
                           {groupLeads.length}
                         </span>
+                        {groupLeads.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleGroupCollapse(groupLeads)}
+                            title={
+                              groupAllCollapsed
+                                ? `Expand all in ${groupName}`
+                                : `Collapse all in ${groupName}`
+                            }
+                            className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors"
+                          >
+                            {groupAllCollapsed ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
+                            setConfirmDeleteGroup(null);
                             setRenamingGroup(groupName);
                             setRenameValue(groupName);
                           }}
                           title="Rename group"
-                          className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
+                          className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteGroup(groupName)}
-                          title="Delete group (moves UIDs to Ungrouped)"
-                          className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/10 hover:text-red-400 transition-colors !cursor-pointer"
+                          onClick={() => {
+                            setRenamingGroup(null);
+                            setConfirmDeleteGroup(groupName);
+                          }}
+                          title="Delete group"
+                          className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/10 hover:text-red-400 transition-colors"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -932,7 +1062,7 @@ export default function AppBoardPage() {
                   )}
                 </div>
 
-                <div className="space-y-3 min-h-[120px]">
+                <div className="space-y-2.5 min-h-[120px]">
                   {groupLeads.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center font-mono text-xs text-zinc-500">
                       Drop UIDs here
