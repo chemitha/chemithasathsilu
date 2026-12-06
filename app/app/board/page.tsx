@@ -24,8 +24,6 @@ import {
 } from "lucide-react";
 import type { EngineLead } from "@/lib/engine";
 
-const EMPTY_GROUPS_STORAGE_KEY = "chemitha_board_empty_groups_v1";
-
 function slugifyGroup(input: string): string {
   return input
     .trim()
@@ -118,7 +116,7 @@ export default function AppBoardPage() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   const [leads, setLeads] = useState<EngineLead[]>([]);
-  const [customGroups, setCustomGroups] = useState<string[]>([]);
+  const [serverGroups, setServerGroups] = useState<string[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [leadsError, setLeadsError] = useState<string | null>(null);
 
@@ -203,32 +201,6 @@ export default function AppBoardPage() {
     return () => clearInterval(id);
   }, []);
 
-  // Load persisted empty groups from localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(EMPTY_GROUPS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          setCustomGroups(
-            parsed.filter((g): g is string => typeof g === "string" && g !== "board")
-          );
-        }
-      }
-    } catch {
-      // ignore localStorage errors
-    }
-  }, []);
-
-  const persistCustomGroups = useCallback((next: string[]) => {
-    setCustomGroups(next);
-    try {
-      localStorage.setItem(EMPTY_GROUPS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore localStorage errors
-    }
-  }, []);
-
   const fetchLeads = useCallback(async () => {
     setLoadingLeads(true);
     setLeadsError(null);
@@ -244,6 +216,11 @@ export default function AppBoardPage() {
         return;
       }
       setLeads(Array.isArray(data?.leads) ? data.leads : []);
+      if (Array.isArray(data?.groups)) {
+        setServerGroups(
+          data.groups.filter((g: unknown): g is string => typeof g === "string" && g !== "board")
+        );
+      }
     } catch {
       setLeadsError("Network error while fetching leads");
     } finally {
@@ -303,14 +280,14 @@ export default function AppBoardPage() {
     setLeads([]);
   };
 
-  // All distinct groups (from leads + custom empty groups)
+  // All distinct groups (from serverGroups + leads)
   const allGroups = useMemo(() => {
-    const set = new Set<string>(customGroups);
+    const set = new Set<string>(serverGroups);
     for (const lead of leads) {
       if (lead.group) set.add(lead.group);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [customGroups, leads]);
+  }, [serverGroups, leads]);
 
   // Filtered leads by search query
   const filteredLeads = useMemo(() => {
@@ -347,8 +324,8 @@ export default function AppBoardPage() {
     setSavingSlugs((prev) => ({ ...prev, [slug]: true }));
     setLeadsError(null);
 
-    if (normalized && !customGroups.includes(normalized)) {
-      persistCustomGroups([...customGroups, normalized]);
+    if (normalized && !serverGroups.includes(normalized)) {
+      setServerGroups((prev) => Array.from(new Set([...prev, normalized])));
     }
 
     try {
@@ -389,11 +366,37 @@ export default function AppBoardPage() {
       !allGroups.includes(sanitizedNewGroup)
   );
 
-  const handleCreateGroup = (e: React.FormEvent) => {
+  const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidNewGroup) return;
-    persistCustomGroups([...customGroups, sanitizedNewGroup]);
+
+    const name = sanitizedNewGroup;
+    const prevGroups = serverGroups;
+    setServerGroups((prev) => Array.from(new Set([...prev, name])));
     setNewGroupName("");
+    setLeadsError(null);
+
+    try {
+      const res = await fetch("/api/board/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || `Failed to create group "${name}"`);
+      }
+    } catch (err: unknown) {
+      setServerGroups(prevGroups);
+      setNewGroupName(name);
+      setLeadsError(
+        err instanceof Error ? err.message : "Failed to create group"
+      );
+    }
   };
 
   const handleRenameGroup = async (oldName: string) => {
@@ -403,22 +406,68 @@ export default function AppBoardPage() {
     if (!nextName || nextName === oldName || nextName === "board") return;
 
     const affected = leads.filter((l) => l.group === oldName);
-    const nextCustom = customGroups
-      .filter((g) => g !== oldName)
-      .concat(nextName);
-    persistCustomGroups(Array.from(new Set(nextCustom)));
+    setLeadsError(null);
 
-    for (const lead of affected) {
-      await assignGroup(lead.slug, nextName);
+    try {
+      const createRes = await fetch("/api/board/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nextName }),
+      });
+      if (!createRes.ok) {
+        const data = await createRes.json().catch(() => ({}));
+        throw new Error(data?.error || `Failed to create group "${nextName}"`);
+      }
+
+      setServerGroups((prev) =>
+        Array.from(new Set(prev.filter((g) => g !== oldName).concat(nextName)))
+      );
+
+      for (const lead of affected) {
+        await assignGroup(lead.slug, nextName);
+      }
+
+      await fetch(`/api/board/groups/${encodeURIComponent(oldName)}`, {
+        method: "DELETE",
+      });
+    } catch (err: unknown) {
+      setLeadsError(
+        err instanceof Error ? err.message : "Failed to rename group"
+      );
+      fetchLeads();
     }
   };
 
   const handleDeleteGroup = async (groupName: string) => {
     setConfirmDeleteGroup(null);
-    const affected = leads.filter((l) => l.group === groupName);
-    persistCustomGroups(customGroups.filter((g) => g !== groupName));
-    for (const lead of affected) {
-      await assignGroup(lead.slug, null);
+    const prevGroups = serverGroups;
+    const prevLeads = leads;
+
+    setServerGroups((prev) => prev.filter((g) => g !== groupName));
+    setLeads((prev) =>
+      prev.map((l) => (l.group === groupName ? { ...l, group: null } : l))
+    );
+    setLeadsError(null);
+
+    try {
+      const res = await fetch(
+        `/api/board/groups/${encodeURIComponent(groupName)}`,
+        { method: "DELETE" }
+      );
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || `Failed to delete group "${groupName}"`);
+      }
+    } catch (err: unknown) {
+      setServerGroups(prevGroups);
+      setLeads(prevLeads);
+      setLeadsError(
+        err instanceof Error ? err.message : "Failed to delete group"
+      );
     }
   };
 

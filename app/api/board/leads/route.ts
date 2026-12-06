@@ -45,7 +45,25 @@ export async function GET() {
       .map(normalizeLead)
       .filter((lead) => Boolean(lead.slug));
 
-    return NextResponse.json({ leads });
+    const rawGroups: unknown[] = Array.isArray(data?.groups) ? data.groups : [];
+    const groups = Array.from(
+      new Set(
+        rawGroups
+          .map((g) => {
+            if (typeof g === "string") return g.trim().toLowerCase();
+            if (g && typeof g === "object" && "name" in g && typeof (g as { name: unknown }).name === "string") {
+              return (g as { name: string }).name.trim().toLowerCase();
+            }
+            return "";
+          })
+          .filter((g) => Boolean(g) && g !== "board")
+      )
+    );
+
+    return NextResponse.json(
+      { leads, groups },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err) {
     console.error("[Board API] Failed to fetch leads:", err);
     return NextResponse.json(
