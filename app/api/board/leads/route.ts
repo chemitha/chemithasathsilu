@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+import { isBoardAuthenticated } from "@/lib/boardAuth";
+import { ENGINE_URL, getEngineAdminHeaders, normalizeLead } from "@/lib/engine";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  if (!(await isBoardAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const res = await fetch(`${ENGINE_URL}/api/leads`, {
+      headers: getEngineAdminHeaders(),
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      return NextResponse.json(
+        {
+          error: `Engine returned ${res.status}`,
+          details: text || res.statusText,
+        },
+        { status: res.status }
+      );
+    }
+
+    const data = await res.json();
+    const rawList: unknown[] = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.leads)
+      ? data.leads
+      : Array.isArray(data?.data)
+      ? data.data
+      : [];
+
+    const leads = rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+      .map(normalizeLead)
+      .filter((lead) => Boolean(lead.slug));
+
+    return NextResponse.json({ leads });
+  } catch (err) {
+    console.error("[Board API] Failed to fetch leads:", err);
+    return NextResponse.json(
+      { error: "Failed to reach engine backend" },
+      { status: 502 }
+    );
+  }
+}

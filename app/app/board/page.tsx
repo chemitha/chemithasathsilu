@@ -1,0 +1,789 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  FolderPlus,
+  GripVertical,
+  Lock,
+  LogOut,
+  Pencil,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { EngineLead } from "@/lib/engine";
+
+const EMPTY_GROUPS_STORAGE_KEY = "chemitha_board_empty_groups_v1";
+
+function slugifyGroup(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function formatCountdown(lead: EngineLead, nowMs: number): {
+  label: string;
+  tone: "emerald" | "amber" | "red" | "zinc";
+} {
+  const state = (lead.lifecycleState || lead.status || "").toUpperCase();
+  if (lead.dealSigned || state === "DEAL_CLOSED" || state === "FULLY_ONBOARDED") {
+    return { label: "Deal Closed", tone: "emerald" };
+  }
+
+  const targetIso = lead.extendedUntil || lead.expiresAt;
+  if (!targetIso) {
+    return { label: "No expiry", tone: "zinc" };
+  }
+
+  const diff = new Date(targetIso).getTime() - nowMs;
+  if (Number.isNaN(diff)) {
+    return { label: "—", tone: "zinc" };
+  }
+  if (diff <= 0 || state === "EXPIRED") {
+    return { label: "Expired", tone: "red" };
+  }
+
+  const totalMinutes = Math.floor(diff / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+
+  if (days > 0) {
+    return { label: `${days}d ${hours}h left`, tone: "emerald" };
+  }
+  if (hours > 0) {
+    return {
+      label: `${hours}h ${mins}m left`,
+      tone: hours < 6 ? "amber" : "emerald",
+    };
+  }
+  return { label: `${mins}m left`, tone: "amber" };
+}
+
+function getStatusBadge(lead: EngineLead): {
+  label: string;
+  className: string;
+} {
+  const raw = (lead.lifecycleState || lead.status || "").toUpperCase();
+  if (lead.dealSigned || raw === "DEAL_CLOSED" || raw === "FULLY_ONBOARDED") {
+    return {
+      label: raw || "DEAL_CLOSED",
+      className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+    };
+  }
+  if (raw === "EXPIRED") {
+    return {
+      label: "EXPIRED",
+      className: "border-red-500/30 bg-red-500/10 text-red-300",
+    };
+  }
+  if (raw === "EXTENDED") {
+    return {
+      label: "EXTENDED",
+      className: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+    };
+  }
+  if (!lead.deployedUrl) {
+    return {
+      label: raw || "PROVISIONING",
+      className: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    };
+  }
+  return {
+    label: raw || "ACTIVE",
+    className: "border-white/15 bg-white/5 text-zinc-300",
+  };
+}
+
+export default function AppBoardPage() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [configured, setConfigured] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [passcode, setPasscode] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  const [leads, setLeads] = useState<EngineLead[]>([]);
+  const [customGroups, setCustomGroups] = useState<string[]>([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
+  const [leadsError, setLeadsError] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [newGroupName, setNewGroupName] = useState("");
+  const [draggedSlug, setDraggedSlug] = useState<string | null>(null);
+  const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
+  const [savingSlugs, setSavingSlugs] = useState<Record<string, boolean>>({});
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+
+  const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Tick every 30s for expiry countdowns
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Load persisted empty groups from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(EMPTY_GROUPS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setCustomGroups(
+            parsed.filter((g): g is string => typeof g === "string" && g !== "board")
+          );
+        }
+      }
+    } catch {
+      // ignore localStorage errors
+    }
+  }, []);
+
+  const persistCustomGroups = useCallback((next: string[]) => {
+    setCustomGroups(next);
+    try {
+      localStorage.setItem(EMPTY_GROUPS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore localStorage errors
+    }
+  }, []);
+
+  const fetchLeads = useCallback(async () => {
+    setLoadingLeads(true);
+    setLeadsError(null);
+    try {
+      const res = await fetch("/api/board/leads", { cache: "no-store" });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        setLeadsError(data?.error || "Failed to load leads from engine");
+        return;
+      }
+      setLeads(Array.isArray(data?.leads) ? data.leads : []);
+    } catch {
+      setLeadsError("Network error while fetching leads");
+    } finally {
+      setLoadingLeads(false);
+    }
+  }, []);
+
+  // Initial auth check
+  useEffect(() => {
+    async function checkAuth() {
+      try {
+        const res = await fetch("/api/board/auth", { cache: "no-store" });
+        const data = await res.json();
+        setConfigured(Boolean(data?.configured));
+        setAuthenticated(Boolean(data?.authenticated));
+        if (data?.authenticated) {
+          fetchLeads();
+        }
+      } catch {
+        setAuthError("Unable to verify session");
+      } finally {
+        setAuthChecked(true);
+      }
+    }
+    checkAuth();
+  }, [fetchLeads]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passcode.trim() || isLoggingIn) return;
+    setIsLoggingIn(true);
+    setAuthError(null);
+    try {
+      const res = await fetch("/api/board/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: passcode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data?.error || "Invalid passcode");
+        return;
+      }
+      setAuthenticated(true);
+      setPasscode("");
+      fetchLeads();
+    } catch {
+      setAuthError("Failed to sign in");
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/board/auth", { method: "DELETE" });
+    setAuthenticated(false);
+    setLeads([]);
+  };
+
+  // All distinct groups (from leads + custom empty groups)
+  const allGroups = useMemo(() => {
+    const set = new Set<string>(customGroups);
+    for (const lead of leads) {
+      if (lead.group) set.add(lead.group);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [customGroups, leads]);
+
+  // Filtered leads by search query
+  const filteredLeads = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return leads;
+    return leads.filter((lead) => {
+      return (
+        lead.slug.toLowerCase().includes(q) ||
+        (lead.group || "").toLowerCase().includes(q) ||
+        (lead.deployedUrl || "").toLowerCase().includes(q) ||
+        (lead.lifecycleState || lead.status || "").toLowerCase().includes(q)
+      );
+    });
+  }, [leads, searchQuery]);
+
+  const ungroupedLeads = useMemo(
+    () => filteredLeads.filter((l) => !l.group),
+    [filteredLeads]
+  );
+
+  const assignGroup = async (slug: string, nextGroup: string | null) => {
+    const normalized = nextGroup ? slugifyGroup(nextGroup) : null;
+    if (normalized === "board") return;
+
+    const previousLeads = leads;
+    setLeads((prev) =>
+      prev.map((l) => (l.slug === slug ? { ...l, group: normalized } : l))
+    );
+    setSavingSlugs((prev) => ({ ...prev, [slug]: true }));
+    setLeadsError(null);
+
+    if (normalized && !customGroups.includes(normalized)) {
+      persistCustomGroups([...customGroups, normalized]);
+    }
+
+    try {
+      const res = await fetch(
+        `/api/board/leads/${encodeURIComponent(slug)}/group`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ group: normalized }),
+        }
+      );
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || `Failed to move ${slug}`);
+      }
+    } catch (err: unknown) {
+      setLeads(previousLeads);
+      setLeadsError(
+        err instanceof Error ? err.message : "Failed to update group"
+      );
+    } finally {
+      setSavingSlugs((prev) => {
+        const copy = { ...prev };
+        delete copy[slug];
+        return copy;
+      });
+    }
+  };
+
+  const handleCreateGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = slugifyGroup(newGroupName);
+    if (!clean || clean === "board") return;
+    if (!allGroups.includes(clean)) {
+      persistCustomGroups([...customGroups, clean]);
+    }
+    setNewGroupName("");
+  };
+
+  const handleRenameGroup = async (oldName: string) => {
+    const nextName = slugifyGroup(renameValue);
+    setRenamingGroup(null);
+    setRenameValue("");
+    if (!nextName || nextName === oldName || nextName === "board") return;
+
+    const affected = leads.filter((l) => l.group === oldName);
+    const nextCustom = customGroups
+      .filter((g) => g !== oldName)
+      .concat(nextName);
+    persistCustomGroups(Array.from(new Set(nextCustom)));
+
+    for (const lead of affected) {
+      await assignGroup(lead.slug, nextName);
+    }
+  };
+
+  const handleDeleteGroup = async (groupName: string) => {
+    const affected = leads.filter((l) => l.group === groupName);
+    persistCustomGroups(customGroups.filter((g) => g !== groupName));
+    for (const lead of affected) {
+      await assignGroup(lead.slug, null);
+    }
+  };
+
+  const getCanonicalPath = (lead: EngineLead) =>
+    lead.group ? `/app/${lead.group}/${lead.slug}` : `/app/${lead.slug}`;
+
+  const handleCopyUrl = async (lead: EngineLead) => {
+    const path = getCanonicalPath(lead);
+    const fullUrl =
+      typeof window !== "undefined" ? `${window.location.origin}${path}` : path;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedSlug(lead.slug);
+      setTimeout(() => {
+        setCopiedSlug((curr) => (curr === lead.slug ? null : curr));
+      }, 1500);
+    } catch {
+      // ignore clipboard error
+    }
+  };
+
+  const renderCard = (lead: EngineLead) => {
+    const badge = getStatusBadge(lead);
+    const countdown = formatCountdown(lead, nowMs);
+    const canonicalPath = getCanonicalPath(lead);
+    const isSaving = Boolean(savingSlugs[lead.slug]);
+    const isDragging = draggedSlug === lead.slug;
+
+    const countdownColor =
+      countdown.tone === "emerald"
+        ? "text-emerald-400"
+        : countdown.tone === "amber"
+        ? "text-amber-400"
+        : countdown.tone === "red"
+        ? "text-red-400"
+        : "text-zinc-500";
+
+    return (
+      <div
+        key={lead.slug}
+        draggable={!isSaving}
+        onDragStart={(e) => {
+          setDraggedSlug(lead.slug);
+          e.dataTransfer.setData("text/plain", lead.slug);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        onDragEnd={() => {
+          setDraggedSlug(null);
+          setDragOverColumn(null);
+        }}
+        className={`group rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 transition-all hover:border-white/20 hover:bg-white/[0.05] !cursor-grab active:!cursor-grabbing ${
+          isDragging ? "opacity-40 scale-[0.98]" : ""
+        } ${isSaving ? "opacity-60 pointer-events-none" : ""}`}
+      >
+        {/* Top row: grip + slug + status badge */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <GripVertical className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+            <span className="font-mono text-xs font-semibold text-white truncate">
+              {lead.slug}
+            </span>
+          </div>
+          <span
+            className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${badge.className}`}
+          >
+            {badge.label}
+          </span>
+        </div>
+
+        {/* Expiry & deployedUrl */}
+        <div className="mt-2.5 space-y-1 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-zinc-500 font-mono">Expiry</span>
+            <span className={`font-mono ${countdownColor}`}>
+              {countdown.label}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-zinc-500 font-mono shrink-0">Target</span>
+            {lead.deployedUrl ? (
+              <a
+                href={lead.deployedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="truncate font-mono text-zinc-400 hover:text-white transition-colors !cursor-pointer"
+                title={lead.deployedUrl}
+              >
+                {lead.deployedUrl.replace(/^https?:\/\//, "")}
+              </a>
+            ) : (
+              <span className="font-mono text-zinc-600">Not deployed</span>
+            )}
+          </div>
+        </div>
+
+        {/* Canonical URL + Copy + Open */}
+        <div className="mt-3 flex items-center justify-between gap-1.5 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5">
+          <span
+            className="truncate font-mono text-[11px] text-zinc-300"
+            title={canonicalPath}
+          >
+            {canonicalPath}
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleCopyUrl(lead)}
+              title="Copy canonical URL"
+              className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
+            >
+              {copiedSlug === lead.slug ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <a
+              href={canonicalPath}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open in new tab"
+              className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
+
+        {/* Inline group selector (mobile fallback & quick move) */}
+        <div className="mt-2.5 flex items-center justify-between gap-2">
+          <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+            Group
+          </label>
+          <select
+            value={lead.group || ""}
+            onChange={(e) => assignGroup(lead.slug, e.target.value || null)}
+            disabled={isSaving}
+            className="max-w-[160px] rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-white/30 focus:outline-none !cursor-pointer"
+          >
+            <option value="">Ungrouped</option>
+            {allGroups.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    );
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center !cursor-auto">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
+      </div>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center px-4 !cursor-auto">
+        <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-white/[0.02] p-6 sm:p-8 backdrop-blur-md shadow-2xl">
+          <div className="flex items-center gap-3 mb-5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5">
+              <Lock className="h-4 w-4 text-zinc-300" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold tracking-tight">App Board</h1>
+              <p className="font-mono text-[11px] text-zinc-400">
+                /app/[group]/[uid] manager
+              </p>
+            </div>
+          </div>
+
+          {!configured ? (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200 font-mono leading-relaxed">
+              Set <code className="text-white">ADMIN_DASHBOARD_KEY</code> in your
+              environment variables to enable `/app/board`.
+            </div>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-3">
+              <input
+                type="password"
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                placeholder="Enter admin passcode"
+                className="w-full rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none !cursor-text"
+                autoFocus
+                required
+              />
+              {authError && (
+                <p className="text-xs font-mono text-red-400">{authError}</p>
+              )}
+              <button
+                type="submit"
+                disabled={isLoggingIn}
+                className="w-full rounded-xl bg-white py-2.5 text-xs font-semibold text-black transition hover:bg-zinc-200 disabled:opacity-50 !cursor-pointer"
+              >
+                {isLoggingIn ? "Verifying..." : "Unlock Board"}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col !cursor-auto">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a0a0a]/90 backdrop-blur-md px-4 sm:px-6 py-4">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold tracking-tight flex items-center gap-2">
+              App Groups Board
+              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-[11px] font-normal text-zinc-400">
+                {leads.length} UIDs
+              </span>
+            </h1>
+            <p className="font-mono text-[11px] text-zinc-500">
+              Drag &amp; drop UIDs into groups to route /app/[uid] → /app/[group]/[uid]
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Search */}
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search UID, group, URL..."
+                className="w-48 sm:w-60 rounded-xl border border-white/10 bg-white/[0.03] pl-8 pr-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none !cursor-text"
+              />
+            </div>
+
+            {/* New Group */}
+            <form onSubmit={handleCreateGroup} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                placeholder="New group (e.g. vg)"
+                className="w-36 sm:w-44 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none !cursor-text"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-black transition hover:bg-zinc-200 !cursor-pointer"
+              >
+                <FolderPlus className="h-3.5 w-3.5" />
+                Add
+              </button>
+            </form>
+
+            {/* Refresh */}
+            <button
+              type="button"
+              onClick={fetchLeads}
+              disabled={loadingLeads}
+              title="Refresh leads"
+              className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50 !cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${loadingLeads ? "animate-spin" : ""}`}
+              />
+            </button>
+
+            {/* Logout */}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Lock board"
+              className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-zinc-300 transition hover:bg-white/10 hover:text-white !cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {leadsError && (
+          <div className="mx-auto mt-3 max-w-[1600px] rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 font-mono text-xs text-red-300 flex items-center justify-between gap-2">
+            <span>{leadsError}</span>
+            <button
+              type="button"
+              onClick={() => setLeadsError(null)}
+              className="text-red-300 hover:text-white !cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </header>
+
+      {/* Kanban Columns */}
+      <main className="flex-1 overflow-x-auto px-4 sm:px-6 py-6">
+        <div className="mx-auto flex max-w-[1600px] items-start gap-4 pb-6">
+          {/* Ungrouped Column */}
+          <section
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOverColumn("__ungrouped__");
+            }}
+            onDragLeave={() => setDragOverColumn(null)}
+            onDrop={(e) => {
+              e.preventDefault();
+              const slug = e.dataTransfer.getData("text/plain") || draggedSlug;
+              setDragOverColumn(null);
+              if (slug) assignGroup(slug, null);
+            }}
+            className={`w-80 shrink-0 rounded-3xl border p-4 transition-colors ${
+              dragOverColumn === "__ungrouped__"
+                ? "border-white/40 bg-white/[0.06]"
+                : "border-white/10 bg-white/[0.02]"
+            }`}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+              <div>
+                <h2 className="text-sm font-semibold text-white">Ungrouped</h2>
+                <p className="font-mono text-[10px] text-zinc-500">
+                  /app/[uid]
+                </p>
+              </div>
+              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-xs text-zinc-300">
+                {ungroupedLeads.length}
+              </span>
+            </div>
+
+            <div className="space-y-3 min-h-[120px]">
+              {ungroupedLeads.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center font-mono text-xs text-zinc-500">
+                  {loadingLeads ? "Loading..." : "No ungrouped UIDs"}
+                </div>
+              ) : (
+                ungroupedLeads.map(renderCard)
+              )}
+            </div>
+          </section>
+
+          {/* Group Columns */}
+          {allGroups.map((groupName) => {
+            const groupLeads = filteredLeads.filter(
+              (l) => l.group === groupName
+            );
+            const isDropTarget = dragOverColumn === groupName;
+            const isRenaming = renamingGroup === groupName;
+
+            return (
+              <section
+                key={groupName}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverColumn(groupName);
+                }}
+                onDragLeave={() => setDragOverColumn(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const slug =
+                    e.dataTransfer.getData("text/plain") || draggedSlug;
+                  setDragOverColumn(null);
+                  if (slug) assignGroup(slug, groupName);
+                }}
+                className={`w-80 shrink-0 rounded-3xl border p-4 transition-colors ${
+                  isDropTarget
+                    ? "border-emerald-400/50 bg-emerald-500/[0.06]"
+                    : "border-white/10 bg-white/[0.02]"
+                }`}
+              >
+                <div className="mb-3 flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                  {isRenaming ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleRenameGroup(groupName);
+                      }}
+                      className="flex flex-1 items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        className="w-full rounded-lg border border-white/20 bg-black/60 px-2 py-1 font-mono text-xs text-white focus:outline-none !cursor-text"
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg p-1 text-emerald-400 hover:bg-white/10 !cursor-pointer"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenamingGroup(null)}
+                        className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 !cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="min-w-0">
+                        <h2 className="font-mono text-sm font-semibold text-white truncate">
+                          {groupName}
+                        </h2>
+                        <p className="font-mono text-[10px] text-zinc-500 truncate">
+                          /app/{groupName}/[uid]
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-xs text-zinc-300">
+                          {groupLeads.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingGroup(groupName);
+                            setRenameValue(groupName);
+                          }}
+                          title="Rename group"
+                          className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-white transition-colors !cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGroup(groupName)}
+                          title="Delete group (moves UIDs to Ungrouped)"
+                          className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/10 hover:text-red-400 transition-colors !cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="space-y-3 min-h-[120px]">
+                  {groupLeads.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center font-mono text-xs text-zinc-500">
+                      Drop UIDs here
+                    </div>
+                  ) : (
+                    groupLeads.map(renderCard)
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </main>
+    </div>
+  );
+}
