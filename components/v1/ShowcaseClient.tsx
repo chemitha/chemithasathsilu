@@ -7,6 +7,7 @@ import { Calendar, Clock, SlidersHorizontal } from 'lucide-react';
 import { useProspectStore } from '@/hook/useProspectStore';
 import { TrialUrgencyBanner } from '@/components/TrialUrgencyBanner';
 import { CustomSelect } from '@/components/v1/CustomSelect';
+import { SteppedNumberInput } from '@/components/v1/SteppedNumberInput';
 
 interface TelemetryData {
   state: string;
@@ -547,22 +548,13 @@ export function ShowcaseClient({ uid }: { uid: string }) {
 
                   {durationPreset === 'custom' && (
                     <div className="flex items-center gap-2">
-                      <input
-                        type="number"
+                      <SteppedNumberInput
+                        value={Math.max(1, Math.min(UNIT_MAX[customUnit], Math.floor(Number(customAmount) || 1)))}
+                        onChange={(n) => setCustomAmount(String(n))}
                         min={1}
                         max={UNIT_MAX[customUnit]}
-                        value={customAmount}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          if (raw === '') {
-                            setCustomAmount('');
-                            return;
-                          }
-                          const n = Math.max(1, Math.min(UNIT_MAX[customUnit], Math.floor(Number(raw) || 1)));
-                          setCustomAmount(String(n));
-                        }}
-                        className="w-24 px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-neutral-600 transition-colors pointer-events-auto"
-                        required
+                        ariaLabel="Custom duration amount"
+                        className="w-28 shrink-0"
                       />
                       <CustomSelect
                         value={customUnit}

@@ -126,6 +126,12 @@ body {
   cursor: text !important;
 }
 
+.board-cursor-root .cursor-ew-resize-force,
+.native-cursor-root .cursor-ew-resize-force,
+.native-cursor-root .cursor-ew-resize-force * {
+  cursor: ew-resize !important;
+}
+
 .board-cursor-root [draggable="true"] {
   cursor: grab !important;
 }
