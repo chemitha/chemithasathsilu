@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Script from 'next/script';
 import Image from 'next/image';
-import { Calendar, Clock, SlidersHorizontal } from 'lucide-react';
+import { Calendar, Clock, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
 import { useProspectStore } from '@/hook/useProspectStore';
 import { TrialUrgencyBanner } from '@/components/TrialUrgencyBanner';
 import { CustomSelect } from '@/components/v1/CustomSelect';
@@ -47,12 +47,19 @@ const UNIT_MAX: Record<ExtensionUnit, number> = {
   months: 12,
 };
 
-export function ShowcaseClient({ uid }: { uid: string }) {
+export function ShowcaseClient({
+  uid,
+  isAdminPreview = false,
+}: {
+  uid: string;
+  isAdminPreview?: boolean;
+}) {
   const [isLoading, setIsLoading] = useState(true);
   const [showReload, setShowReload] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [targetUrl, setTargetUrl] = useState<string | null>(null);
   const [isProvisioning, setIsProvisioning] = useState(false);
+  const [showAdminBadge, setShowAdminBadge] = useState(isAdminPreview);
 
   // Telemetry & Paywall States
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
@@ -202,35 +209,37 @@ export function ShowcaseClient({ uid }: { uid: string }) {
         console.error('Access status check failed:', err);
       }
 
-      // 2B. Ping telemetry endpoint (Session-Guarded: runs strictly once per browser session)
-      const sessionKey = `tracked_session_${slug}`;
-      const isAlreadyTracked =
-        typeof window !== 'undefined' && sessionStorage.getItem(sessionKey);
+      // 2B. Ping telemetry endpoint (Skipped during Admin Preview; Session-Guarded otherwise)
+      if (!isAdminPreview) {
+        const sessionKey = `tracked_session_${slug}`;
+        const isAlreadyTracked =
+          typeof window !== 'undefined' && sessionStorage.getItem(sessionKey);
 
-      try {
-        if (!isAlreadyTracked) {
-          const trackRes = await fetch(`${ENGINE_URL}/api/track-view`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slug }),
-          });
-          if (trackRes.ok) {
-            const trackData = await trackRes.json();
-            if (typeof window !== 'undefined') {
-              sessionStorage.setItem(sessionKey, 'true');
-            }
-            const isSigned =
-              trackData.dealSigned ||
-              trackData.state === 'DEAL_CLOSED' ||
-              trackData.state === 'FULLY_ONBOARDED';
-            setTelemetry({ ...trackData, dealSigned: isSigned });
-            if (!isSigned && (trackData.locked || trackData.state === 'EXPIRED')) {
-              setAccessDenied(true);
+        try {
+          if (!isAlreadyTracked) {
+            const trackRes = await fetch(`${ENGINE_URL}/api/track-view`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ slug }),
+            });
+            if (trackRes.ok) {
+              const trackData = await trackRes.json();
+              if (typeof window !== 'undefined') {
+                sessionStorage.setItem(sessionKey, 'true');
+              }
+              const isSigned =
+                trackData.dealSigned ||
+                trackData.state === 'DEAL_CLOSED' ||
+                trackData.state === 'FULLY_ONBOARDED';
+              setTelemetry({ ...trackData, dealSigned: isSigned });
+              if (!isSigned && (trackData.locked || trackData.state === 'EXPIRED')) {
+                setAccessDenied(true);
+              }
             }
           }
+        } catch (err) {
+          console.error('Telemetry tracking failed:', err);
         }
-      } catch (err) {
-        console.error('Telemetry tracking failed:', err);
       }
 
       // Record local view event in browser localStorage
@@ -600,6 +609,23 @@ export function ShowcaseClient({ uid }: { uid: string }) {
               </form>
             )}
           </div>
+        </div>
+      )}
+
+      {isAdminPreview && showAdminBadge && (
+        <div className="group fixed bottom-4 left-4 z-40 flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-neutral-950/80 px-3 py-1.5 font-mono text-[11px] text-emerald-300 shadow-lg backdrop-blur-md pointer-events-auto select-none transition-all">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+          <span>Admin Preview</span>
+          <span className="text-neutral-500">·</span>
+          <span className="text-neutral-400">Not tracked</span>
+          <button
+            type="button"
+            onClick={() => setShowAdminBadge(false)}
+            aria-label="Dismiss Admin Preview badge"
+            className="ml-0.5 flex h-4 w-0 overflow-hidden items-center justify-center rounded-full text-neutral-400 opacity-0 transition-all duration-150 group-hover:w-4 group-hover:opacity-100 hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-3 w-3" />
+          </button>
         </div>
       )}
 

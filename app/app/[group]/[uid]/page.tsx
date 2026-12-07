@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { fetchLeadBySlug } from "@/lib/engine";
+import { isBoardAuthenticated } from "@/lib/boardAuth";
 import { ShowcaseClient } from "@/components/v1/ShowcaseClient";
 
 export const dynamic = "force-dynamic";
@@ -25,5 +26,6 @@ export default async function ShowcaseByGroupPage({
     }
   }
 
-  return <ShowcaseClient uid={cleanUid} />;
+  const isAdmin = await isBoardAuthenticated();
+  return <ShowcaseClient uid={cleanUid} isAdminPreview={isAdmin} />;
 }
