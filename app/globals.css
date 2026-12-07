@@ -31,9 +31,14 @@ body {
 
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
+  background: #0a0a0a;
+}
+
+::-webkit-scrollbar-corner {
   background: #0a0a0a;
 }
 
@@ -48,6 +53,7 @@ body {
 
 .scrollbar-custom::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 .scrollbar-custom::-webkit-scrollbar-track {
