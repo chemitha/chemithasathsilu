@@ -3,8 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import Script from 'next/script';
 import Image from 'next/image';
+import { Calendar, Clock, SlidersHorizontal } from 'lucide-react';
 import { useProspectStore } from '@/hook/useProspectStore';
 import { TrialUrgencyBanner } from '@/components/TrialUrgencyBanner';
+import { CustomSelect } from '@/components/v1/CustomSelect';
 
 interface TelemetryData {
   state: string;
@@ -34,6 +36,14 @@ const UNIT_MULTIPLIER: Record<ExtensionUnit, number> = {
   days: 24,
   weeks: 168,
   months: 720,
+};
+
+// Cap custom extension requests to at most 1 year
+const UNIT_MAX: Record<ExtensionUnit, number> = {
+  hours: 168,
+  days: 365,
+  weeks: 52,
+  months: 12,
 };
 
 export function ShowcaseClient({ uid }: { uid: string }) {
@@ -339,8 +349,9 @@ export function ShowcaseClient({ uid }: { uid: string }) {
       if (preset) return { hours: preset.hours, label: preset.label };
       return { hours: 24, label: '1 Day' };
     }
-    const parsed = Math.max(1, Math.min(3650, Math.floor(Number(customAmount) || 1)));
-    const hours = Math.min(87600, parsed * UNIT_MULTIPLIER[customUnit]);
+    const maxForUnit = UNIT_MAX[customUnit];
+    const parsed = Math.max(1, Math.min(maxForUnit, Math.floor(Number(customAmount) || 1)));
+    const hours = Math.min(8760, parsed * UNIT_MULTIPLIER[customUnit]);
     const unitSingular = customUnit.slice(0, -1);
     const unitLabel = parsed === 1 ? unitSingular : customUnit;
     const capUnit = unitLabel.charAt(0).toUpperCase() + unitLabel.slice(1);
@@ -379,7 +390,7 @@ export function ShowcaseClient({ uid }: { uid: string }) {
   const isLocked = accessDenied || telemetry?.locked || telemetry?.state === 'EXPIRED';
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-black select-none !cursor-default">
+    <div className="native-cursor-root relative w-screen h-screen overflow-hidden bg-black select-none">
       {telemetry &&
         (telemetry.state === 'DEAL_CLOSED' || telemetry.state === 'EXTENDED') && (
           <TrialUrgencyBanner
@@ -514,17 +525,24 @@ export function ShowcaseClient({ uid }: { uid: string }) {
                     <label className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">
                       Duration
                     </label>
-                    <select
+                    <CustomSelect
                       value={durationPreset}
-                      onChange={(e) => setDurationPreset(e.target.value)}
-                      className="flex-1 max-w-[200px] px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-neutral-600 transition-colors !cursor-pointer pointer-events-auto"
-                    >
-                      {EXTENSION_PRESETS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setDurationPreset}
+                      ariaLabel="Extension duration"
+                      className="flex-1 max-w-[200px]"
+                      options={EXTENSION_PRESETS.map((opt) => ({
+                        value: opt.id,
+                        label: opt.label,
+                        icon:
+                          opt.id === 'custom' ? (
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                          ) : opt.hours <= 48 ? (
+                            <Clock className="h-3.5 w-3.5" />
+                          ) : (
+                            <Calendar className="h-3.5 w-3.5" />
+                          ),
+                      }))}
+                    />
                   </div>
 
                   {durationPreset === 'custom' && (
@@ -532,24 +550,39 @@ export function ShowcaseClient({ uid }: { uid: string }) {
                       <input
                         type="number"
                         min={1}
-                        max={3650}
+                        max={UNIT_MAX[customUnit]}
                         value={customAmount}
-                        onChange={(e) => setCustomAmount(e.target.value)}
-                        className="w-24 px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-neutral-600 transition-colors !cursor-text pointer-events-auto"
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            setCustomAmount('');
+                            return;
+                          }
+                          const n = Math.max(1, Math.min(UNIT_MAX[customUnit], Math.floor(Number(raw) || 1)));
+                          setCustomAmount(String(n));
+                        }}
+                        className="w-24 px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-neutral-600 transition-colors pointer-events-auto"
                         required
                       />
-                      <select
+                      <CustomSelect
                         value={customUnit}
-                        onChange={(e) =>
-                          setCustomUnit(e.target.value as ExtensionUnit)
-                        }
-                        className="flex-1 px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-neutral-600 transition-colors !cursor-pointer pointer-events-auto"
-                      >
-                        <option value="hours">Hours</option>
-                        <option value="days">Days</option>
-                        <option value="weeks">Weeks</option>
-                        <option value="months">Months</option>
-                      </select>
+                        onChange={(val) => {
+                          const nextUnit = val as ExtensionUnit;
+                          setCustomUnit(nextUnit);
+                          const curr = Math.floor(Number(customAmount) || 1);
+                          if (curr > UNIT_MAX[nextUnit]) {
+                            setCustomAmount(String(UNIT_MAX[nextUnit]));
+                          }
+                        }}
+                        ariaLabel="Custom duration unit"
+                        className="flex-1"
+                        options={[
+                          { value: 'hours', label: `Hours (max ${UNIT_MAX.hours})` },
+                          { value: 'days', label: `Days (max ${UNIT_MAX.days})` },
+                          { value: 'weeks', label: `Weeks (max ${UNIT_MAX.weeks})` },
+                          { value: 'months', label: `Months (max ${UNIT_MAX.months})` },
+                        ]}
+                      />
                     </div>
                   )}
                 </div>

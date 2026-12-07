@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Folder,
   FolderPlus,
   GripVertical,
   Lock,
@@ -25,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import type { EngineLead } from "@/lib/engine";
+import { CustomSelect } from "@/components/v1/CustomSelect";
 
 function slugifyGroup(input: string): string {
   return input
@@ -709,19 +711,19 @@ export default function AppBoardPage() {
               <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                 Group
               </label>
-              <select
+              <CustomSelect
+                size="sm"
                 value={lead.group || ""}
-                onChange={(e) => assignGroup(lead.slug, e.target.value || null)}
+                onChange={(val) => assignGroup(lead.slug, val || null)}
                 disabled={isSaving}
-                className="max-w-[160px] rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-white/30 focus:outline-none !cursor-pointer"
-              >
-                <option value="">Ungrouped</option>
-                {allGroups.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
+                ariaLabel={`Group for ${lead.slug}`}
+                className="w-[155px]"
+                triggerIcon={<Folder className="h-3 w-3" />}
+                options={[
+                  { value: "", label: "Ungrouped" },
+                  ...allGroups.map((g) => ({ value: g, label: g })),
+                ]}
+              />
             </div>
           </>
         )}

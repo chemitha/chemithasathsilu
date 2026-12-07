@@ -98,21 +98,31 @@ body {
   animation: contact-pop 900ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* Force visible native cursors inside /app/board */
+/* Force visible native cursors inside /app/board, /app/[uid], and CustomSelect portals */
 .board-cursor-root,
-.board-cursor-root * {
+.board-cursor-root *,
+.native-cursor-root,
+.native-cursor-root * {
   cursor: auto !important;
 }
 
 .board-cursor-root a,
 .board-cursor-root button,
 .board-cursor-root select,
-.board-cursor-root [role="button"] {
+.board-cursor-root [role="button"],
+.board-cursor-root [role="option"],
+.native-cursor-root a,
+.native-cursor-root button,
+.native-cursor-root select,
+.native-cursor-root [role="button"],
+.native-cursor-root [role="option"] {
   cursor: pointer !important;
 }
 
 .board-cursor-root input,
-.board-cursor-root textarea {
+.board-cursor-root textarea,
+.native-cursor-root input,
+.native-cursor-root textarea {
   cursor: text !important;
 }
 
