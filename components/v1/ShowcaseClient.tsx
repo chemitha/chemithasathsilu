@@ -398,14 +398,20 @@ export function ShowcaseClient({
   };
 
   const isLocked = accessDenied || telemetry?.locked || telemetry?.state === 'EXPIRED';
+  const showTrialBanner = Boolean(
+    telemetry?.expiresAt && telemetry.state !== 'FULLY_ONBOARDED'
+  );
 
   return (
     <div className="native-cursor-root relative w-screen h-screen overflow-hidden bg-black select-none">
-      {telemetry &&
-        (telemetry.state === 'DEAL_CLOSED' || telemetry.state === 'EXTENDED') && (
+      {showTrialBanner && (
           <TrialUrgencyBanner
-            expiresAt={telemetry.expiresAt}
-            isExtended={telemetry.state === 'EXTENDED'}
+            expiresAt={telemetry?.expiresAt}
+            isExtended={telemetry?.state === 'EXTENDED'}
+            isTrial={
+              telemetry?.state !== 'DEAL_CLOSED' &&
+              telemetry?.state !== 'EXTENDED'
+            }
             isLocked={isLocked}
             onResolveClick={() => {
               const inputEl = document.querySelector(
@@ -613,7 +619,11 @@ export function ShowcaseClient({
       )}
 
       {isAdminPreview && showAdminBadge && (
-        <div className="group fixed bottom-4 left-4 z-40 flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-neutral-950/80 px-3 py-1.5 font-mono text-[11px] text-emerald-300 shadow-lg backdrop-blur-md pointer-events-auto select-none transition-all">
+        <div
+          className={`group fixed left-4 z-40 flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-neutral-950/80 px-3 py-1.5 font-mono text-[11px] text-emerald-300 shadow-lg backdrop-blur-md pointer-events-auto select-none transition-all ${
+            showTrialBanner ? 'bottom-16' : 'bottom-4'
+          }`}
+        >
           <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <span>Admin Preview</span>
           <span className="text-neutral-500">·</span>

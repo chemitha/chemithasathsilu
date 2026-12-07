@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 interface TrialUrgencyBannerProps {
   expiresAt?: string;
   isExtended?: boolean;
+  isTrial?: boolean;
   isLocked?: boolean;
   onResolveClick?: () => void;
 }
@@ -12,6 +13,7 @@ interface TrialUrgencyBannerProps {
 export function TrialUrgencyBanner({
   expiresAt,
   isExtended = false,
+  isTrial = false,
   isLocked = false,
   onResolveClick,
 }: TrialUrgencyBannerProps) {
@@ -75,9 +77,13 @@ export function TrialUrgencyBanner({
       </span>
       <span className="font-medium">
         {expired
-          ? "Implementation Window Expired"
+          ? isTrial
+            ? "Trial Expired"
+            : "Implementation Window Expired"
           : isExtended
           ? "Grace Extension Active:"
+          : isTrial
+          ? "Trial Active:"
           : "Handshake Sprint Active:"}{" "}
         {!expired && (
           <strong className="text-white font-mono">
