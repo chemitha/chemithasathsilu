@@ -804,41 +804,102 @@ export default function AppBoardPage() {
   return (
     <div className="board-cursor-root h-screen overflow-hidden bg-[#0a0a0a] text-white flex flex-col">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a0a0a]/90 backdrop-blur-md px-4 sm:px-6 py-4">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-bold tracking-tight flex items-center gap-2">
-              App Groups Board
-              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-[11px] font-normal text-zinc-400">
-                {leads.length} UIDs
-              </span>
-            </h1>
-            <p className="font-mono text-[11px] text-zinc-500">
-              Drag &amp; drop UIDs into groups to route /app/[uid] → /app/[group]/[uid]
-            </p>
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a0a0a]/90 backdrop-blur-md px-3 sm:px-6 py-2.5 sm:py-4">
+        <div className="mx-auto flex max-w-[1600px] flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-3">
+          {/* Row 1: Title + mobile action icons */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-bold tracking-tight flex items-center gap-2 truncate">
+                <span className="truncate">App Groups Board</span>
+                <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] font-normal text-zinc-400">
+                  {leads.length}
+                  <span className="hidden sm:inline"> UIDs</span>
+                </span>
+              </h1>
+              <p className="hidden sm:block font-mono text-[11px] text-zinc-500">
+                Drag &amp; drop UIDs into groups to route /app/[uid] → /app/[group]/[uid]
+              </p>
+            </div>
+
+            {/* Mobile-only compact action icons */}
+            <div className="flex items-center gap-1.5 md:hidden shrink-0">
+              <button
+                type="button"
+                onClick={toggleAllCollapse}
+                disabled={filteredLeads.length === 0}
+                title={
+                  allBoardCollapsed
+                    ? "Expand all UID cards"
+                    : "Collapse all UID cards (slugs only)"
+                }
+                className="rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+              >
+                {allBoardCollapsed ? (
+                  <ChevronsUpDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronsDownUp className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {isScrolled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    viewportRef.current?.scrollTo({
+                      top: 0,
+                      left: 0,
+                      behavior: "smooth",
+                    });
+                  }}
+                  title="Reset canvas scroll"
+                  className="rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                >
+                  <Crosshair className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={fetchLeads}
+                disabled={loadingLeads}
+                title="Refresh leads"
+                className="rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingLeads ? "animate-spin" : ""}`}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Lock board"
+                className="rounded-lg border border-white/10 bg-white/[0.03] p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Row 2 (mobile) / Right side (desktop): Search + New Group + Desktop Actions */}
+          <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center md:gap-2.5">
             {/* Search */}
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <div className="relative min-w-0">
+              <Search className="pointer-events-none absolute left-2.5 sm:left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search UID, group, URL..."
-                className="w-48 sm:w-60 rounded-xl border border-white/10 bg-white/[0.03] pl-8 pr-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none !cursor-text"
+                placeholder="Search..."
+                className="w-full md:w-56 rounded-xl border border-white/10 bg-white/[0.03] pl-8 pr-2.5 py-1.5 sm:py-2 text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none"
               />
             </div>
 
             {/* New Group (inline button inside input) */}
-            <form onSubmit={handleCreateGroup} className="relative flex items-center">
+            <form onSubmit={handleCreateGroup} className="relative flex items-center min-w-0">
               <input
                 type="text"
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
-                placeholder="New group (e.g. vg)"
-                className="w-48 sm:w-56 rounded-xl border border-white/10 bg-white/[0.03] pl-3 pr-16 py-2 font-mono text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none"
+                placeholder="New group..."
+                className="w-full md:w-56 rounded-xl border border-white/10 bg-white/[0.03] pl-2.5 sm:pl-3 pr-10 sm:pr-16 py-1.5 sm:py-2 font-mono text-xs text-white placeholder-zinc-500 focus:border-white/30 focus:outline-none"
               />
               <button
                 type="submit"
@@ -848,83 +909,82 @@ export default function AppBoardPage() {
                     ? `Create group "${sanitizedNewGroup}"`
                     : "Enter valid URL characters (a-z, 0-9, -, _)"
                 }
-                className={`absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] font-semibold transition ${
                   isValidNewGroup
                     ? "bg-white text-black hover:bg-zinc-200"
                     : "bg-white/5 text-zinc-500 border border-white/10 opacity-60 !cursor-not-allowed"
                 }`}
               >
                 <FolderPlus className="h-3 w-3" />
-                Add
+                <span className="hidden sm:inline">Add</span>
               </button>
             </form>
 
-            {/* Universal Collapse / Expand All */}
-            <button
-              type="button"
-              onClick={toggleAllCollapse}
-              disabled={filteredLeads.length === 0}
-              title={
-                allBoardCollapsed
-                  ? "Expand all UID cards"
-                  : "Collapse all UID cards (slugs only)"
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
-            >
-              {allBoardCollapsed ? (
-                <>
-                  <ChevronsUpDown className="h-3.5 w-3.5" />
-                  Expand All
-                </>
-              ) : (
-                <>
-                  <ChevronsDownUp className="h-3.5 w-3.5" />
-                  Collapse All
-                </>
-              )}
-            </button>
-
-            {/* Reset Pan */}
-            {isScrolled && (
+            {/* Desktop-only action buttons */}
+            <div className="hidden md:flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  viewportRef.current?.scrollTo({
-                    top: 0,
-                    left: 0,
-                    behavior: "smooth",
-                  });
-                }}
-                title="Reset canvas scroll"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                onClick={toggleAllCollapse}
+                disabled={filteredLeads.length === 0}
+                title={
+                  allBoardCollapsed
+                    ? "Expand all UID cards"
+                    : "Collapse all UID cards (slugs only)"
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
               >
-                <Crosshair className="h-3.5 w-3.5" />
-                Reset
+                {allBoardCollapsed ? (
+                  <>
+                    <ChevronsUpDown className="h-3.5 w-3.5" />
+                    Expand All
+                  </>
+                ) : (
+                  <>
+                    <ChevronsDownUp className="h-3.5 w-3.5" />
+                    Collapse All
+                  </>
+                )}
               </button>
-            )}
 
-            {/* Refresh */}
-            <button
-              type="button"
-              onClick={fetchLeads}
-              disabled={loadingLeads}
-              title="Refresh leads"
-              className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50 !cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${loadingLeads ? "animate-spin" : ""}`}
-              />
-            </button>
+              {isScrolled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    viewportRef.current?.scrollTo({
+                      top: 0,
+                      left: 0,
+                      behavior: "smooth",
+                    });
+                  }}
+                  title="Reset canvas scroll"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 font-mono text-[11px] text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                >
+                  <Crosshair className="h-3.5 w-3.5" />
+                  Reset
+                </button>
+              )}
 
-            {/* Logout */}
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Lock board"
-              className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-zinc-300 transition hover:bg-white/10 hover:text-white !cursor-pointer"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={fetchLeads}
+                disabled={loadingLeads}
+                title="Refresh leads"
+                className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${loadingLeads ? "animate-spin" : ""}`}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Lock board"
+                className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
