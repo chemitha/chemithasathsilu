@@ -376,7 +376,6 @@ export default function AppBoardPage() {
   const isValidNewGroup = Boolean(
     sanitizedNewGroup &&
       sanitizedNewGroup !== "board" &&
-      /^[a-z0-9-_]+$/.test(newGroupName.trim().toLowerCase()) &&
       !allGroups.includes(sanitizedNewGroup)
   );
 
@@ -1143,8 +1142,11 @@ export default function AppBoardPage() {
                       </button>
                     </form>
                   ) : isConfirmingDelete ? (
-                    <div className="flex flex-1 items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] text-red-300 truncate">
+                    <div className="flex min-w-0 w-full flex-1 items-center justify-between gap-2">
+                      <span
+                        title={`Delete "${groupName}"?`}
+                        className="min-w-0 flex-1 font-mono text-[11px] text-red-300 truncate"
+                      >
                         Delete &ldquo;{groupName}&rdquo;?
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
@@ -1169,10 +1171,16 @@ export default function AppBoardPage() {
                       <div className="flex items-center gap-1.5 min-w-0">
                         <GripVertical className="h-3.5 w-3.5 text-zinc-600 shrink-0" />
                         <div className="min-w-0">
-                          <h2 className="font-mono text-sm font-semibold text-white truncate">
+                          <h2
+                            title={groupName}
+                            className="font-mono text-sm font-semibold text-white truncate"
+                          >
                             {groupName}
                           </h2>
-                          <p className="font-mono text-[10px] text-zinc-500 truncate">
+                          <p
+                            title={`/app/${groupName}/[uid]`}
+                            className="font-mono text-[10px] text-zinc-500 truncate"
+                          >
                             /app/{groupName}/[uid]
                           </p>
                         </div>
