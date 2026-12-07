@@ -16,6 +16,26 @@ interface TelemetryData {
   dealSigned?: boolean;
 }
 
+const EXTENSION_PRESETS = [
+  { id: '1d', label: '1 Day', hours: 24 },
+  { id: '2d', label: '2 Days', hours: 48 },
+  { id: '1w', label: '1 Week', hours: 168 },
+  { id: '1m', label: '1 Month', hours: 720 },
+  { id: '3m', label: '3 Months', hours: 2160 },
+  { id: '6m', label: '6 Months', hours: 4320 },
+  { id: '1y', label: '1 Year', hours: 8760 },
+  { id: 'custom', label: 'Custom', hours: 0 },
+] as const;
+
+type ExtensionUnit = 'hours' | 'days' | 'weeks' | 'months';
+
+const UNIT_MULTIPLIER: Record<ExtensionUnit, number> = {
+  hours: 1,
+  days: 24,
+  weeks: 168,
+  months: 720,
+};
+
 export function ShowcaseClient({ uid }: { uid: string }) {
   const [isLoading, setIsLoading] = useState(true);
   const [showReload, setShowReload] = useState(false);
@@ -28,6 +48,9 @@ export function ShowcaseClient({ uid }: { uid: string }) {
   const [accessDenied, setAccessDenied] = useState(false);
   const [extensionRequested, setExtensionRequested] = useState(false);
   const [requestReason, setRequestReason] = useState('');
+  const [durationPreset, setDurationPreset] = useState<string>('1d');
+  const [customAmount, setCustomAmount] = useState<string>('3');
+  const [customUnit, setCustomUnit] = useState<ExtensionUnit>('days');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const slug = uid || '';
@@ -310,10 +333,25 @@ export function ShowcaseClient({ uid }: { uid: string }) {
     setIsLoading(false);
   };
 
+  const getSelectedDuration = (): { hours: number; label: string } => {
+    if (durationPreset !== 'custom') {
+      const preset = EXTENSION_PRESETS.find((p) => p.id === durationPreset);
+      if (preset) return { hours: preset.hours, label: preset.label };
+      return { hours: 24, label: '1 Day' };
+    }
+    const parsed = Math.max(1, Math.min(3650, Math.floor(Number(customAmount) || 1)));
+    const hours = Math.min(87600, parsed * UNIT_MULTIPLIER[customUnit]);
+    const unitSingular = customUnit.slice(0, -1);
+    const unitLabel = parsed === 1 ? unitSingular : customUnit;
+    const capUnit = unitLabel.charAt(0).toUpperCase() + unitLabel.slice(1);
+    return { hours, label: `${parsed} ${capUnit}` };
+  };
+
   const handleRequestExtension = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!requestReason.trim() || isSubmitting) return;
 
+    const { hours, label } = getSelectedDuration();
     setIsSubmitting(true);
     try {
       const res = await fetch(`${ENGINE_URL}/api/request-extension`, {
@@ -321,13 +359,15 @@ export function ShowcaseClient({ uid }: { uid: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           slug,
-          reason: requestReason,
+          reason: `[${label}] ${requestReason.trim()}`,
+          durationHours: hours,
+          durationLabel: label,
         }),
       });
 
       if (res.ok) {
         setExtensionRequested(true);
-        recordActivity(`Submitted +24h extension request: "${requestReason}"`);
+        recordActivity(`Submitted +${label} extension request: "${requestReason}"`);
       }
     } catch (err) {
       console.error('Failed to request extension:', err);
@@ -469,10 +509,55 @@ export function ShowcaseClient({ uid }: { uid: string }) {
                 onSubmit={handleRequestExtension}
                 className="space-y-3 !cursor-default pointer-events-auto"
               >
+                <div className="space-y-2 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">
+                      Duration
+                    </label>
+                    <select
+                      value={durationPreset}
+                      onChange={(e) => setDurationPreset(e.target.value)}
+                      className="flex-1 max-w-[200px] px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-neutral-600 transition-colors !cursor-pointer pointer-events-auto"
+                    >
+                      {EXTENSION_PRESETS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {durationPreset === 'custom' && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={customAmount}
+                        onChange={(e) => setCustomAmount(e.target.value)}
+                        className="w-24 px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-neutral-600 transition-colors !cursor-text pointer-events-auto"
+                        required
+                      />
+                      <select
+                        value={customUnit}
+                        onChange={(e) =>
+                          setCustomUnit(e.target.value as ExtensionUnit)
+                        }
+                        className="flex-1 px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white focus:outline-none focus:border-neutral-600 transition-colors !cursor-pointer pointer-events-auto"
+                      >
+                        <option value="hours">Hours</option>
+                        <option value="days">Days</option>
+                        <option value="weeks">Weeks</option>
+                        <option value="months">Months</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
                 <input
                   type="text"
                   name="reason"
-                  placeholder="Reason for extension (e.g. Need 24h to test API integration)"
+                  placeholder="Reason for extension (e.g. Need more time to test API integration)"
                   value={requestReason}
                   onChange={(e) => setRequestReason(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-neutral-600 transition-colors !cursor-text pointer-events-auto"
@@ -483,7 +568,9 @@ export function ShowcaseClient({ uid }: { uid: string }) {
                   disabled={isSubmitting}
                   className="w-full py-2.5 bg-white text-black text-xs font-medium rounded-xl hover:bg-neutral-200 active:scale-[0.98] transition-all disabled:opacity-50 !cursor-pointer pointer-events-auto"
                 >
-                  {isSubmitting ? 'Submitting...' : 'Request +24h Extension'}
+                  {isSubmitting
+                    ? 'Submitting...'
+                    : `Request +${getSelectedDuration().label} Extension`}
                 </button>
               </form>
             )}
